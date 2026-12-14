@@ -7,7 +7,7 @@ import os
 
 from PyQt6.QtCore import QTimer, QUrl
 from PyQt6.QtGui import QDesktopServices
-from PyQt6.QtWidgets import QDialog, QHBoxLayout, QLabel, QVBoxLayout
+from PyQt6.QtWidgets import QDialog, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout
 
 from . import paths
 
@@ -32,14 +32,19 @@ class SignInWindow(QDialog):
         self.setWindowTitle(title)
         self.resize(1000, 760)
         lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
         top = QHBoxLayout()
+        top.setContentsMargins(10, 6, 10, 6)
         info = QLabel(text)
         info.setWordWrap(True)
+        # a thin bar: the page gets all the room
+        info.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
         top.addWidget(info, 1)
         other = QLabel(f'<a href="{url}">Open in my web browser instead</a>')
         other.linkActivated.connect(lambda u: QDesktopServices.openUrl(QUrl(u)))
         top.addWidget(other)
-        lay.addLayout(top)
+        lay.addLayout(top, 0)
         # the view first: Qt removes it (and its page) before the profile when closing
         self.view = QWebEngineView(self)
         # a profile of its own that remembers the sign-in, kept with playit.gg's files
@@ -49,7 +54,7 @@ class SignInWindow(QDialog):
         self.profile.setCachePath(os.path.join(store, "cache"))
         self.view.setPage(QWebEnginePage(self.profile, self.view))
         self.view.load(QUrl(url))
-        lay.addWidget(self.view)
+        lay.addWidget(self.view, 1)
         self.timer = None
 
     def watch(self, js, callback, every_ms=2000):

@@ -334,6 +334,7 @@ class ServerPage(QWidget):
                   self.usage_disk):
             if w is not None:
                 w.setVisible(on)
+        self.refresh_net_address()
 
     def tab_changed(self, i):
         w = self.tabs.widget(i)
@@ -453,12 +454,14 @@ class ServerPage(QWidget):
     def refresh_net_address(self):
         addr = playit.address_for(self.s.port, self.tunnels) if playit.linked() else None
         own = self.s.cfg.get("custom", {}).get("address") if playit.linked() else None
-        self.net_addr.setText(addr or "")
-        self.net_addr.setVisible(bool(addr))
-        self.net_copy.setVisible(bool(addr))
-        self.own_addr.setText(own or "")
-        self.own_addr.setVisible(bool(own))
-        self.own_copy.setVisible(bool(own))
+        # your own address replaces playit.gg's (still shown in Advanced mode)
+        self.net_addr.setText(own or addr or "")
+        self.net_addr.setVisible(bool(own or addr))
+        self.net_copy.setVisible(bool(own or addr))
+        extra = bool(own and addr and self.adv)
+        self.own_addr.setText(f"playit.gg address: {addr}" if extra else "")
+        self.own_addr.setVisible(extra)
+        self.own_copy.setVisible(False)
         self.share_btn.setVisible(not addr and not own)
 
     def refresh_usage(self):
@@ -952,9 +955,11 @@ class ServerPage(QWidget):
         self.share_go = button("", self.share_step, primary=True)
         self.retry_btn = button("Try again", lambda: self.make_tunnel(force=True))
         self.custom_btn = button("Use my own address (custom domain)…", self.custom_address)
+        self.uncustom_btn = button("Go back to the playit.gg address", self.remove_custom)
         self.tunnels_btn = button("Open playit.gg", lambda: QDesktopServices.openUrl(
             QUrl(playit.TUNNELS_PAGE)))
-        for b in (self.share_go, self.retry_btn, self.custom_btn, self.tunnels_btn):
+        for b in (self.share_go, self.retry_btn, self.custom_btn, self.uncustom_btn,
+                  self.tunnels_btn):
             brow.addWidget(b)
         brow.addStretch()
         self.unlink_btn = button("Stop sharing", self.share_stop, danger=True)
@@ -976,11 +981,15 @@ class ServerPage(QWidget):
         addr = playit.address_for(port, self.tunnels) if linked else None
         own = self.s.cfg.get("custom", {}).get("address")
         self.claim_link.clear()
-        self.share_addr.setText(addr or "")
+        # your own address replaces playit.gg's
+        self.share_addr.setText((own or addr) if addr else "")
         self.share_addr.setVisible(bool(addr))
         self.share_copy.setVisible(bool(addr))
         self.unlink_btn.setVisible(linked)
         self.custom_btn.setVisible(bool(addr))
+        self.custom_btn.setText("Change my own address…" if own else
+                                "Use my own address (custom domain)…")
+        self.uncustom_btn.setVisible(bool(addr and own))
         self.tunnels_btn.setVisible(linked and self.adv)
         self.share_bar.setVisible(self.tunnel_busy)
         self.retry_btn.setVisible(linked and not addr and bool(self.tunnel_error)
@@ -994,8 +1003,7 @@ class ServerPage(QWidget):
         elif addr:
             on = playit.running()
             self.share_steps.setText(
-                ("Your friends type this address in Multiplayer → Add Server" +
-                 (f" (or your own: {own})" if own else "") + ":") if on else
+                "Your friends type this address in Multiplayer → Add Server:" if on else
                 "Sharing is paused. Press Resume sharing so friends can join again.")
             self.share_go.setText("Resume sharing")
             self.share_go.setVisible(not on)
@@ -1092,6 +1100,12 @@ class ServerPage(QWidget):
         if CustomAddressDialog(self, self.s, t[3] if t else None).exec():
             self.refresh_share()
             self.refresh_net_address()
+
+    def remove_custom(self):
+        self.s.cfg.pop("custom", None)
+        self.s.save()
+        self.refresh_share()
+        self.refresh_net_address()
 
     def auto_share(self):
         """New servers are shared through playit.gg by default."""
