@@ -1,0 +1,16 @@
+# Arch package of MC OS Server. Built by .github/workflows/build.yml from the repository's
+# files (MCOS_SERVER_SRC).
+pkgname=mcos-server
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Run Minecraft servers simply: mods, plugins, players, backups and playit.gg sharing"
+arch=(any)
+url="https://github.com/MCOperatingSystem/MCOS-server"
+license=(GPL-3.0-or-later)
+depends=(python python-pyqt6 systemd)
+
+package() {
+    local src=${MCOS_SERVER_SRC:-$startdir/../..}
+    "$src/packaging/install.sh" "$pkgdir" "$pkgver"
+    install -Dm644 "$src/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

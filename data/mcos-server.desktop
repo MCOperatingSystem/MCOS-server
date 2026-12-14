@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=MC OS Server
+GenericName=Minecraft server
+Comment=Run Minecraft servers on this computer and play with friends
+Exec=mcos-server
+Icon=network-server
+Terminal=false
+Categories=Game;Network;
+Keywords=minecraft;server;playit;multiplayer;friends;mods;plugins;paper;fabric;neoforge;

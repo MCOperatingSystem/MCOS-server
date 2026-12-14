@@ -1,0 +1,19 @@
+# A Minecraft server made in MC OS Server (~/.local/share/mcos-server/servers/%i).
+[Unit]
+Description=Minecraft server %i (MC OS Server)
+After=network-online.target
+StartLimitIntervalSec=600
+StartLimitBurst=3
+
+[Service]
+ExecStart=/usr/bin/mcos-server --run %i
+# Minecraft saves the world when it gets SIGINT
+KillSignal=SIGINT
+TimeoutStopSec=120
+# comes back by itself after a crash (at most 3 times in 10 minutes)
+Restart=on-failure
+RestartSec=10
+SuccessExitStatus=130 143
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,12 @@
+# playit.gg, so friends can join MC OS Server's servers over the internet.
+[Unit]
+Description=playit.gg for MC OS Server
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/mcos-server --playit
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target

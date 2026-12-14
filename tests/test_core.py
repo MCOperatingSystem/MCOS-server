@@ -1,0 +1,178 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Tests that need no internet and no running server."""
+
+import os
+import socket
+import struct
+import sys
+import tempfile
+import threading
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
+TMP = tempfile.mkdtemp()
+os.environ["MCOS_SERVER_HOME"] = TMP
+
+from mcos_server import backups, loaders, players, playit, props, rcon, servers  # noqa: E402
+
+
+def make_server(sid="test", **cfg):
+    s = servers.Server(sid)
+    s.cfg = {"name": "Test", "kind": "vanilla", "version": "1.21.4", "memory_mb": 2048,
+             "java": 21, "launch": ["-jar", "server.jar", "nogui"], **cfg}
+    s.save()
+    return s
+
+
+class Props(unittest.TestCase):
+    def test_keeps_other_lines_and_escapes(self):
+        p = os.path.join(TMP, "a.properties")
+        with open(p, "w") as f:
+            f.write("#Minecraft server properties\nmotd=Hi\nlevel-type=minecraft\\:normal\npvp=true\n")
+        props.write(p, {"pvp": False, "motd": "A: B", "max-players": 5})
+        text = open(p).read()
+        self.assertTrue(text.startswith("#Minecraft server properties\n"))
+        self.assertIn("level-type=minecraft\\:normal", text)
+        self.assertIn("motd=A\\: B", text)
+        r = props.read(p)
+        self.assertEqual(r["pvp"], "false")
+        self.assertEqual(r["motd"], "A: B")
+        self.assertEqual(r["level-type"], "minecraft:normal")
+        self.assertEqual(r["max-players"], "5")
+
+
+class NeoForge(unittest.TestCase):
+    def test_versions(self):
+        self.assertEqual(loaders.neoforge_mc("21.1.77"), "1.21.1")
+        self.assertEqual(loaders.neoforge_mc("21.0.3-beta"), "1.21")
+        self.assertEqual(loaders.neoforge_mc("20.4.237"), "1.20.4")
+        self.assertEqual(loaders.neoforge_mc("26.1.0.4"), "26.1")
+        self.assertEqual(loaders.neoforge_mc("26.1.2.1"), "26.1.2")
+
+
+class Players(unittest.TestCase):
+    def test_offline_uuid(self):
+        # the id Minecraft gives "Steve" on a server that lets in players without an account
+        self.assertEqual(players.offline_uuid("Steve"), "5627dd98-e6be-3c21-b8a8-e92344183641")
+
+    def test_names(self):
+        self.assertTrue(players.valid_name("Alex_123"))
+        self.assertFalse(players.valid_name("no spaces"))
+        self.assertFalse(players.valid_name("a" * 17))
+
+    def test_whitelist_while_stopped(self):
+        s = make_server("pl")
+        s.set_properties({"online-mode": False})
+        s.state = lambda: "stopped"
+        players.add(s, "whitelist", "Steve")
+        players.add(s, "bans", "Griefer", "rude")
+        self.assertEqual([e["name"] for e in players.read(s, "whitelist")], ["Steve"])
+        self.assertEqual(players.read(s, "bans")[0]["reason"], "rude")
+        players.remove(s, "whitelist", "steve")
+        self.assertEqual(players.read(s, "whitelist"), [])
+
+
+class FakeRcon(threading.Thread):
+    def __init__(self, password):
+        super().__init__(daemon=True)
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(1)
+        self.port = self.sock.getsockname()[1]
+        self.password = password
+
+    def run(self):
+        conn, _ = self.sock.accept()
+        with conn:
+            for _ in range(2):
+                size = struct.unpack("<i", conn.recv(4))[0]
+                req_id, kind, body = rcon.parse(conn.recv(size))
+                if kind == rcon.LOGIN:
+                    ok = body == self.password
+                    conn.sendall(rcon.packet(req_id if ok else -1, 2, ""))
+                    if not ok:
+                        return
+                else:
+                    conn.sendall(rcon.packet(req_id, 0, f"§aYou said {body}"))
+
+
+class Rcon(unittest.TestCase):
+    def test_command(self):
+        srv = FakeRcon("pw")
+        srv.start()
+        self.assertEqual(rcon.command(srv.port, "pw", "list"), "You said list")
+
+    def test_wrong_password(self):
+        srv = FakeRcon("pw")
+        srv.start()
+        with self.assertRaises(rcon.RconError):
+            rcon.command(srv.port, "nope", "list")
+
+
+class Backups(unittest.TestCase):
+    def test_backup_restore_prune(self):
+        s = make_server("bk", backup={"every": "daily", "keep": 2})
+        s.state = lambda: "stopped"
+        s.is_on = lambda: False
+        os.makedirs(s.path("world", "region"))
+        with open(s.path("world", "level.dat"), "w") as f:
+            f.write("v1")
+        b1 = backups.backup(s, "manual")
+        with open(s.path("world", "level.dat"), "w") as f:
+            f.write("v2")
+        with open(s.path("world", "new.dat"), "w") as f:
+            f.write("x")
+        backups.restore(s, b1)
+        self.assertEqual(open(s.path("world", "level.dat")).read(), "v1")
+        self.assertFalse(os.path.exists(s.path("world", "new.dat")))
+        kinds = sorted(b.kind for b in backups.list_backups(s))
+        self.assertEqual(kinds, ["before-restore", "manual"])
+        for i in range(4):
+            name = f"2026-01-0{i + 1}-120000_auto.zip"
+            with open(os.path.join(backups.paths.backups(s.id), name), "wb") as f:
+                f.write(open(b1.path, "rb").read())
+        backups.prune(s)
+        autos = [b for b in backups.list_backups(s) if b.kind == "auto"]
+        self.assertEqual(len(autos), 2)
+        self.assertTrue(any(b.kind == "manual" for b in backups.list_backups(s)))
+
+
+class Servers(unittest.TestCase):
+    def test_ids_and_ports(self):
+        self.assertEqual(servers.slug("My Cool Server!"), "my-cool-server")
+        make_server("p1", port=25565, rcon_port=25575)
+        make_server("p2", port=25566, rcon_port=25576)
+        port, rport = servers.free_ports()
+        self.assertNotIn(port, (25565, 25566))
+        self.assertNotIn(rport, (25575, 25576))
+
+    def test_prepare_sets_console_and_eula(self):
+        s = make_server("prep", eula=True, port=25570, rcon_port=25580)
+        s.prepare()
+        p = s.properties()
+        self.assertEqual(p["enable-rcon"], "true")
+        self.assertEqual(len(p["rcon.password"]), 32)
+        self.assertEqual(p["server-port"], "25570")
+        self.assertIn("eula=true", open(s.path("eula.txt")).read())
+        pw = p["rcon.password"]
+        s.prepare()
+        self.assertEqual(s.properties()["rcon.password"], pw)
+
+
+class Playit(unittest.TestCase):
+    def test_address_for(self):
+        found = [("a.joinmc.link", 25565, "minecraft-java"), ("b.joinmc.link", 25566, "minecraft-java")]
+        self.assertEqual(playit.address_for(25566, found), "b.joinmc.link")
+        self.assertIsNone(playit.address_for(25570, found))
+        self.assertEqual(playit.address_for(25565, [("c.joinmc.link", None, "minecraft-java")]),
+                         "c.joinmc.link")
+
+    def test_secret(self):
+        os.makedirs(os.path.dirname(playit.secret_file()), exist_ok=True)
+        with open(playit.secret_file(), "w") as f:
+            f.write('secret_key = "abc123"\n')
+        self.assertEqual(playit.read_secret(), "abc123")
+
+
+if __name__ == "__main__":
+    unittest.main()
