@@ -15,7 +15,7 @@ from PyQt6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QF
                              QSpinBox, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout,
                              QWidget)
 
-from . import backups, dns, loaders, modrinth, players, playit, servers, signin
+from . import backups, cloudflare, dns, loaders, modrinth, players, playit, servers, signin
 from .ui_common import (ask, background, button, card, local_address, note, set_status,
                         size_text, tell, title)
 
@@ -42,33 +42,86 @@ def copy_row(label_text):
 
 
 class CustomAddressDialog(QDialog):
-    """Your own address (domain) for the server: shows the records to add in Cloudflare."""
+    """Your own address (domain) for the server: set up on Cloudflare by the app after you
+    sign in there, or the records to add yourself."""
 
     def __init__(self, parent, s, direct):
         super().__init__(parent)
         self.s = s
         self.setWindowTitle("Use my own address")
-        self.resize(640, 520)
+        self.resize(680, 640)
+        self.signin_window = None
         lay = QVBoxLayout(self)
         lay.addWidget(title("Use your own address", 14))
         lay.addWidget(note("Friends can then type an address like play.example.com. You need "
-                           "a domain (for example bought on Cloudflare Registrar)."))
+                           "a domain on Cloudflare (for example bought on Cloudflare "
+                           "Registrar)."))
         form = QFormLayout()
         c = s.cfg.get("custom", {})
-        self.domain = QLineEdit(c.get("domain", ""))
-        self.domain.setPlaceholderText("example.com")
         self.sub = QLineEdit(c.get("sub", "play"))
         self.sub.setPlaceholderText("empty: the domain itself")
         self.target = QLineEdit(direct or c.get("target", ""))
         self.target.setPlaceholderText("abc.gl.at.ply.gg:12345")
-        form.addRow("Your domain", self.domain)
-        form.addRow("In front of it", self.sub)
+        form.addRow("In front of your domain", self.sub)
         form.addRow("playit.gg address", self.target)
         lay.addLayout(form)
         if not direct:
             lay.addWidget(note("The playit.gg address with its port number is on playit.gg's "
                                "page of your tunnel (it ends in ply.gg:NUMBERS)."))
-        lay.addWidget(title("In Cloudflare", 12))
+
+        # --- automatic, with Cloudflare sign-in ---
+        auto = card()
+        al = QVBoxLayout(auto)
+        al.addWidget(title("Set it up for me", 12))
+        self.cf_out = QWidget()
+        ol = QVBoxLayout(self.cf_out)
+        ol.setContentsMargins(0, 0, 0, 0)
+        ol.addWidget(note("Sign in to Cloudflare: a window opens with Cloudflare's own page. "
+                          "Press Continue to summary, then Create Token. The app does the "
+                          "rest (it can only change your domains' DNS records)."))
+        row = QHBoxLayout()
+        row.addWidget(button("Sign in to Cloudflare", self.cf_signin, primary=True))
+        row.addStretch()
+        ol.addLayout(row)
+        prow = QHBoxLayout()
+        self.paste = QLineEdit()
+        self.paste.setPlaceholderText("Or paste the token Cloudflare showed you")
+        self.paste.setEchoMode(QLineEdit.EchoMode.Password)
+        prow.addWidget(self.paste)
+        prow.addWidget(button("Use it", lambda: self.cf_try_tokens([self.paste.text().strip()])))
+        ol.addLayout(prow)
+        al.addWidget(self.cf_out)
+        self.cf_in = QWidget()
+        il = QVBoxLayout(self.cf_in)
+        il.setContentsMargins(0, 0, 0, 0)
+        srow = QHBoxLayout()
+        srow.addWidget(QLabel("Signed in to Cloudflare ✓"))
+        srow.addStretch()
+        srow.addWidget(button("Sign out", self.cf_sign_out))
+        il.addLayout(srow)
+        zrow = QHBoxLayout()
+        zrow.addWidget(QLabel("Domain"))
+        self.zone = QComboBox()
+        self.zone.setMinimumWidth(240)
+        self.zone.currentTextChanged.connect(self.zone_picked)
+        zrow.addWidget(self.zone)
+        zrow.addStretch()
+        self.setup_btn = button("Set it up for me", self.cf_setup, primary=True)
+        zrow.addWidget(self.setup_btn)
+        il.addLayout(zrow)
+        al.addWidget(self.cf_in)
+        self.cf_status = note("", muted=False)
+        al.addWidget(self.cf_status)
+        lay.addWidget(auto)
+
+        # --- by hand ---
+        lay.addWidget(title("Or add it yourself in Cloudflare", 12))
+        drow = QHBoxLayout()
+        drow.addWidget(QLabel("Your domain"))
+        self.domain = QLineEdit(c.get("domain", ""))
+        self.domain.setPlaceholderText("example.com")
+        drow.addWidget(self.domain)
+        lay.addLayout(drow)
         lay.addWidget(note("Your domain → DNS → Records → Add record, and fill it in like "
                            "this:"))
         self.records_box = QWidget()
@@ -87,7 +140,103 @@ class CustomAddressDialog(QDialog):
             w.textChanged.connect(self.update_records)
         self.full = None
         self.update_records()
+        self.cf_refresh()
 
+    # --- Cloudflare ---
+    def cf_refresh(self):
+        signed_in = cloudflare.read_token() is not None
+        self.cf_out.setVisible(not signed_in)
+        self.cf_in.setVisible(signed_in)
+        if signed_in and not self.zone.count():
+            self.cf_status.setText("Loading your domains…")
+            background(lambda _p: cloudflare.zones(), self.got_zones,
+                       lambda m: self.cf_status.setText(m))
+
+    def got_zones(self, found):
+        self.zone.clear()
+        for name, zid in found:
+            self.zone.addItem(name, zid)
+        want = self.s.cfg.get("custom", {}).get("domain")
+        if want and self.zone.findText(want) >= 0:
+            self.zone.setCurrentText(want)
+        self.cf_status.setText("" if found else "This Cloudflare account has no domains yet.")
+        self.setup_btn.setEnabled(bool(found))
+
+    def zone_picked(self, name):
+        if name:
+            self.domain.setText(name)
+
+    def cf_signin(self):
+        self.cf_status.setText("Sign in in the Cloudflare window, then press Continue to "
+                               "summary → Create Token.")
+        self.signin_window = signin.open_signin(
+            self, cloudflare.TOKEN_PAGE, title="Sign in to Cloudflare",
+            text="Sign in to Cloudflare, then press Continue to summary and Create Token. This "
+                 "window closes by itself when it's done.")
+        if self.signin_window:
+            self.signin_window.watch(cloudflare.FIND_TOKEN_JS, self.cf_try_tokens)
+        else:
+            self.cf_status.setText("Cloudflare opened in your web browser: sign in, press "
+                                   "Continue to summary → Create Token, then copy the token "
+                                   "into the box below.")
+
+    def cf_try_tokens(self, candidates):
+        candidates = [c for c in (candidates or []) if c]
+        if not candidates or getattr(self, "_checking", False):
+            return
+        self._checking = True
+
+        def check(_p):
+            for c in candidates:
+                if cloudflare.verify(c):
+                    return c
+            return None
+
+        def done(token):
+            self._checking = False
+            if not token:
+                if self.paste.text().strip():
+                    self.cf_status.setText("That token didn't work. Copy it again from "
+                                           "Cloudflare.")
+                return
+            cloudflare.save_token(token)
+            self.paste.clear()
+            if self.signin_window:
+                self.signin_window.done_ok()
+                self.signin_window = None
+            self.cf_status.setText("")
+            self.cf_refresh()
+
+        background(check, done, lambda m: setattr(self, "_checking", False))
+
+    def cf_sign_out(self):
+        cloudflare.sign_out()
+        self.zone.clear()
+        self.cf_refresh()
+
+    def cf_setup(self):
+        name, zid = self.zone.currentText(), self.zone.currentData()
+        sub, target = self.sub.text(), self.target.text()
+        if not zid:
+            return
+        self.setup_btn.setEnabled(False)
+        self.cf_status.setText("Setting it up on Cloudflare…")
+
+        def done(full):
+            self.setup_btn.setEnabled(True)
+            self.domain.setText(name)
+            self.update_records()
+            self.save()
+            tell(self.parentWidget(), f"Done! Your friends can type {full} in Multiplayer. "
+                                      "It can take a few minutes before it works.")
+
+        def failed(msg):
+            self.setup_btn.setEnabled(True)
+            self.cf_status.setText(msg)
+
+        background(lambda _p: cloudflare.set_up(name, zid, sub, target), done, failed)
+
+    # --- by hand ---
     def update_records(self):
         while self.grid.count():
             w = self.grid.takeAt(0).widget()
@@ -128,6 +277,12 @@ class CustomAddressDialog(QDialog):
             self.s.cfg.pop("custom", None)
         self.s.save()
         self.accept()
+
+    def done(self, r):
+        if self.signin_window:
+            self.signin_window.close()
+            self.signin_window = None
+        super().done(r)
 
 
 class ServerPage(QWidget):

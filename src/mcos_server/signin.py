@@ -5,7 +5,7 @@ WebEngine installed, the page opens in the normal web browser instead."""
 
 import os
 
-from PyQt6.QtCore import QUrl
+from PyQt6.QtCore import QTimer, QUrl
 from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import QDialog, QHBoxLayout, QLabel, QVBoxLayout
 
@@ -22,15 +22,18 @@ def available():
     return QWebEngineView is not None
 
 
+PLAYIT_INFO = ("Sign in (or make a free account), then press Accept / Add agent. This window "
+               "closes by itself when it's done.")
+
+
 class SignInWindow(QDialog):
-    def __init__(self, parent, url):
+    def __init__(self, parent, url, title="Sign in to playit.gg", text=PLAYIT_INFO):
         super().__init__(parent)
-        self.setWindowTitle("Sign in to playit.gg")
+        self.setWindowTitle(title)
         self.resize(1000, 760)
         lay = QVBoxLayout(self)
         top = QHBoxLayout()
-        info = QLabel("Sign in (or make a free account), then press Accept / Add agent. This "
-                      "window closes by itself when it's done.")
+        info = QLabel(text)
         info.setWordWrap(True)
         top.addWidget(info, 1)
         other = QLabel(f'<a href="{url}">Open in my web browser instead</a>')
@@ -40,23 +43,30 @@ class SignInWindow(QDialog):
         # the view first: Qt removes it (and its page) before the profile when closing
         self.view = QWebEngineView(self)
         # a profile of its own that remembers the sign-in, kept with playit.gg's files
-        self.profile = QWebEngineProfile("mcos-server-playit", self)
+        self.profile = QWebEngineProfile("mcos-server-signin", self)
         store = os.path.join(paths.playit(), "web")
         self.profile.setPersistentStoragePath(store)
         self.profile.setCachePath(os.path.join(store, "cache"))
         self.view.setPage(QWebEnginePage(self.profile, self.view))
         self.view.load(QUrl(url))
         lay.addWidget(self.view)
+        self.timer = None
+
+    def watch(self, js, callback, every_ms=2000):
+        """Runs js in the page every so often and hands its result to callback."""
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(lambda: self.view.page().runJavaScript(js, callback))
+        self.timer.start(every_ms)
 
     def done_ok(self):
         self.accept()
 
 
-def open_signin(parent, url):
+def open_signin(parent, url, **kw):
     """Shows the sign-in page; returns the window (or None when it opened in the browser)."""
     if not available():
         QDesktopServices.openUrl(QUrl(url))
         return None
-    w = SignInWindow(parent, url)
+    w = SignInWindow(parent, url, **kw)
     w.show()
     return w

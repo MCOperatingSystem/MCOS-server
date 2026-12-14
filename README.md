@@ -22,8 +22,11 @@ default. More settings are in ☰ → Advanced mode.
   router settings), on by default for new servers: you only sign in to playit.gg in a
   window of the app; MC OS Server links the computer, makes the Minecraft Java tunnel for
   each server through playit.gg's API, and shows the address. **Use my own address**
-  shows the DNS records to add in Cloudflare for your own domain (e.g. play.example.com:
-  an SRV record to the playit.gg address and port).
+  (e.g. play.example.com): sign in to Cloudflare in a window of the app (it fills in
+  Cloudflare's token page with DNS-edit and zone-read rights only and picks the token up
+  by itself), pick your domain, and the app adds the SRV record to the playit.gg address
+  and port. The records to add by hand are shown too. The token is kept in
+  `~/.local/share/mcos-server/cloudflare.json` (readable only by you).
 
 Servers keep running when the window is closed (and while you play).
 
