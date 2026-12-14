@@ -213,6 +213,27 @@ class PlayitTunnel(unittest.TestCase):
             "agent_id": "agent-1", "local_ip": "127.0.0.1", "local_port": 25566}})
 
 
+class PlayitRemove(unittest.TestCase):
+    def test_removes_only_this_servers_tunnel(self):
+        calls = []
+
+        def fake_api(path, body=None):
+            calls.append((path, body))
+            return {"tunnels": [
+                {"id": "a", "local_port": 25565, "tunnel_type": "minecraft-java"},
+                {"id": "b", "local_port": 25566, "tunnel_type": "minecraft-java"}]}
+
+        real_api, real_secret = playit.api, playit.read_secret
+        playit.api, playit.read_secret = fake_api, lambda: "k"
+        try:
+            self.assertTrue(playit.remove_tunnel(25566))
+            self.assertFalse(playit.remove_tunnel(30000))
+        finally:
+            playit.api, playit.read_secret = real_api, real_secret
+        self.assertIn(("/tunnels/delete", {"tunnel_id": "b"}), calls)
+        self.assertEqual(len([c for c in calls if c[0] == "/tunnels/delete"]), 1)
+
+
 class Cloudflare(unittest.TestCase):
     def test_set_up_adds_or_updates(self):
         calls = []
@@ -227,15 +248,47 @@ class Cloudflare(unittest.TestCase):
         real = cloudflare.api
         cloudflare.api = fake
         try:
-            full = cloudflare.set_up("example.com", "z1", "play", "abc.gl.at.ply.gg:12345")
+            full, kept = cloudflare.set_up("example.com", "z1", "play",
+                                           "abc.gl.at.ply.gg:12345")
             have["srv"] = [{"id": "old", "type": "SRV"}]
-            cloudflare.set_up("example.com", "z1", "play", "abc.gl.at.ply.gg:12345")
+            _f, kept2 = cloudflare.set_up("example.com", "z1", "play", "abc.gl.at.ply.gg:12345",
+                                          old=kept)
         finally:
             cloudflare.api = real
         self.assertEqual(full, "play.example.com")
+        self.assertEqual(kept["records"][0]["id"], "r1")
         writes = [(m, p) for m, p, _b in calls if m != "GET"]
+        # the second time, the record made the first time ("r1") is replaced by "old"
         self.assertEqual(writes, [("POST", "/zones/z1/dns_records"),
-                                  ("PUT", "/zones/z1/dns_records/old")])
+                                  ("PUT", "/zones/z1/dns_records/old"),
+                                  ("DELETE", "/zones/z1/dns_records/r1")])
+        self.assertEqual(kept2, {"zone_id": "z1", "records": [
+            {"id": "old", "type": "SRV", "name": "_minecraft._tcp.play.example.com"}]})
+
+    def test_remove_for_old_servers_only_takes_matching_records(self):
+        calls = []
+        found = [
+            {"id": "mine", "data": {"priority": 0, "weight": 5, "port": 12345,
+                                    "target": "abc.gl.at.ply.gg"}},
+            {"id": "theirs", "data": {"priority": 0, "weight": 5, "port": 25565,
+                                      "target": "elsewhere.example.net"}}]
+
+        def fake(path, method="GET", body=None, token=None):
+            calls.append((method, path))
+            if path.startswith("/zones?"):
+                return [{"name": "example.com", "id": "z1"}]
+            return found if method == "GET" else {"id": path.rsplit("/", 1)[1]}
+
+        real, real_token = cloudflare.api, cloudflare.read_token
+        cloudflare.api, cloudflare.read_token = fake, lambda: "t"
+        try:
+            cloudflare.remove_for({"domain": "example.com", "sub": "play",
+                                   "target": "abc.gl.at.ply.gg:12345"})
+            cloudflare.remove_for({"cloudflare": {"zone_id": "z2", "records": [{"id": "x"}]}})
+        finally:
+            cloudflare.api, cloudflare.read_token = real, real_token
+        deletes = [p for m, p in calls if m == "DELETE"]
+        self.assertEqual(deletes, ["/zones/z1/dns_records/mine", "/zones/z2/dns_records/x"])
 
     def test_token_file_is_private(self):
         cloudflare.save_token("t" * 40)

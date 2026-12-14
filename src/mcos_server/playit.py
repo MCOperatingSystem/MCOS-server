@@ -221,6 +221,22 @@ def ensure_tunnel(port, name, progress=lambda text: None, wait=90):
     raise PlayitError("playit.gg is still making the address. Press Try again in a minute.")
 
 
+def remove_tunnel(port):
+    """Deletes this computer's playit.gg tunnel to local port `port`, if there's one."""
+    if not read_secret():
+        return False
+    for t in rundata().get("tunnels", []):
+        if t.get("local_port") == port and t.get("tunnel_type") in (None, "minecraft-java") \
+                and t.get("id"):
+            try:
+                api("/tunnels/delete", {"tunnel_id": t["id"]})
+            except PlayitError as e:
+                if "TunnelNotFound" not in str(e):
+                    raise
+            return True
+    return False
+
+
 def parse_tunnels(data):
     found = []
 

@@ -222,7 +222,8 @@ class CustomAddressDialog(QDialog):
         self.setup_btn.setEnabled(False)
         self.cf_status.setText("Setting it up on Cloudflare…")
 
-        def done(full):
+        def done(answer):
+            full, self.cf_kept = answer
             self.setup_btn.setEnabled(True)
             self.domain.setText(name)
             self.update_records()
@@ -234,7 +235,8 @@ class CustomAddressDialog(QDialog):
             self.setup_btn.setEnabled(True)
             self.cf_status.setText(msg)
 
-        background(lambda _p: cloudflare.set_up(name, zid, sub, target), done, failed)
+        old = self.s.cfg.get("custom", {}).get("cloudflare")
+        background(lambda _p: cloudflare.set_up(name, zid, sub, target, old), done, failed)
 
     # --- by hand ---
     def update_records(self):
@@ -273,6 +275,10 @@ class CustomAddressDialog(QDialog):
                                     "sub": dns.clean_domain(self.sub.text()),
                                     "target": self.target.text().strip(),
                                     "address": self.full}
+            kept = getattr(self, "cf_kept", None) or self.s.cfg.get("custom", {}).get(
+                "cloudflare")
+            if kept:
+                self.s.cfg["custom"]["cloudflare"] = kept
         else:
             self.s.cfg.pop("custom", None)
         self.s.save()
@@ -1102,10 +1108,13 @@ class ServerPage(QWidget):
             self.refresh_net_address()
 
     def remove_custom(self):
-        self.s.cfg.pop("custom", None)
+        custom = self.s.cfg.pop("custom", None)
         self.s.save()
         self.refresh_share()
         self.refresh_net_address()
+        # its records on Cloudflare go too (when the app can reach them)
+        background(lambda _p: cloudflare.remove_for(custom), lambda _r: None,
+                   lambda m: tell(self, "Couldn't remove the address on Cloudflare: " + m))
 
     def auto_share(self):
         """New servers are shared through playit.gg by default."""
