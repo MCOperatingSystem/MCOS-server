@@ -50,3 +50,19 @@ def records(domain, sub, target):
     name = f"_minecraft._tcp.{sub}" if sub else "_minecraft._tcp"
     return full, [{"Type": "SRV", "Name": name, "Priority": "0", "Weight": "5",
                    "Port": str(port), "Target": host, "TTL": "Auto"}]
+
+
+def api_records(domain, sub, target):
+    """The same records as Cloudflare's API wants them: (address, [record bodies])."""
+    full, recs = records(domain, sub, target)
+    out = []
+    for r in recs:
+        if r["Type"] == "SRV":
+            out.append({"type": "SRV", "name": f"{r['Name']}.{clean_domain(domain)}"
+                        if r["Name"] != "@" else clean_domain(domain), "ttl": 1,
+                        "data": {"priority": int(r["Priority"]), "weight": int(r["Weight"]),
+                                 "port": int(r["Port"]), "target": r["Target"]}})
+        else:
+            out.append({"type": "CNAME", "name": full, "content": r["Target"],
+                        "proxied": False, "ttl": 1})
+    return full, out

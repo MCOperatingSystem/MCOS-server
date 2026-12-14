@@ -1,0 +1,134 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Your own address on a Cloudflare domain, set up by the app.
+
+Signing in makes a Cloudflare API token that can only read your domains and edit their
+DNS records (Cloudflare's own token page, filled in by the app, in a window of the app).
+The token is kept in ~/.local/share/mcos-server/cloudflare.json (only you can read it)."""
+
+import json
+import os
+import urllib.error
+import urllib.parse
+import urllib.request
+
+from . import dns, net, paths
+
+API = "https://api.cloudflare.com/client/v4"
+PERMISSIONS = [{"key": "dns", "type": "edit"}, {"key": "zone", "type": "read"}]
+TOKEN_PAGE = ("https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys="
+              + urllib.parse.quote(json.dumps(PERMISSIONS, separators=(",", ":")))
+              + "&accountId=*&zoneId=all&name=" + urllib.parse.quote("MC OS Server"))
+
+# run in Cloudflare's page: a freshly made token is shown once, in a field or code block
+FIND_TOKEN_JS = r"""
+(function () {
+  var seen = [];
+  var els = document.querySelectorAll('input, textarea, code, pre, span, div');
+  for (var i = 0; i < els.length; i++) {
+    var e = els[i];
+    var t = (e.value !== undefined && e.value) ? e.value
+          : (e.children.length === 0 ? e.textContent : '');
+    t = (t || '').trim();
+    if (/^[A-Za-z0-9_-]{40,}$/.test(t) && seen.indexOf(t) < 0) seen.push(t);
+  }
+  return seen;
+})()
+"""
+
+
+class CloudflareError(RuntimeError):
+    pass
+
+
+def token_file():
+    return os.path.join(paths.root(), "cloudflare.json")
+
+
+def read_token():
+    try:
+        with open(token_file()) as f:
+            return json.load(f).get("token")
+    except (OSError, ValueError):
+        return None
+
+
+def save_token(token):
+    os.makedirs(paths.root(), exist_ok=True)
+    fd = os.open(token_file(), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump({"token": token}, f)
+
+
+def sign_out():
+    try:
+        os.remove(token_file())
+    except OSError:
+        pass
+
+
+def api(path, method="GET", body=None, token=None):
+    token = token or read_token()
+    if not token:
+        raise CloudflareError("Sign in to Cloudflare first.")
+    headers = {"Authorization": f"Bearer {token}"}
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode()
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(API + path, data=data, headers={**net.UA, **headers},
+                                 method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            answer = json.load(r)
+    except urllib.error.HTTPError as e:
+        try:
+            answer = json.load(e)
+        except ValueError:
+            raise CloudflareError(f"Cloudflare answered {e.code}.") from e
+    except (urllib.error.URLError, OSError) as e:
+        raise CloudflareError("Couldn't reach Cloudflare. Check your internet.") from e
+    if not answer.get("success"):
+        errs = "; ".join(e.get("message", "") for e in answer.get("errors", [])) or "unknown"
+        raise CloudflareError(f"Cloudflare said: {errs}")
+    return answer.get("result")
+
+
+def verify(token):
+    """True when the token works (Cloudflare says it's active)."""
+    try:
+        return (api("/user/tokens/verify", token=token) or {}).get("status") == "active"
+    except CloudflareError:
+        return False
+
+
+def zones():
+    """Your domains on Cloudflare: [(name, id)]."""
+    out = []
+    page = 1
+    while True:
+        found = api(f"/zones?per_page=50&page={page}&status=active") or []
+        out += [(z["name"], z["id"]) for z in found]
+        if len(found) < 50:
+            return sorted(out)
+        page += 1
+
+
+def set_up(zone_name, zone_id, sub, target):
+    """Adds (or updates) the records that send SUB.ZONE to the playit.gg address.
+    Returns the address players type."""
+    full, records = dns.api_records(zone_name, sub, target)
+    for rec in records:
+        q = urllib.parse.urlencode({"type": rec["type"], "name": rec["name"]})
+        existing = api(f"/zones/{zone_id}/dns_records?{q}") or []
+        # a plain name can't be both a CNAME and something else: those go first
+        if rec["type"] == "CNAME":
+            for other in api(f"/zones/{zone_id}/dns_records?" +
+                             urllib.parse.urlencode({"name": rec["name"]})) or []:
+                if other["type"] != "CNAME":
+                    raise CloudflareError(f"{rec['name']} is already used by a "
+                                          f"{other['type']} record. Pick another name.")
+        if existing:
+            api(f"/zones/{zone_id}/dns_records/{existing[0]['id']}", "PUT", rec)
+        else:
+            api(f"/zones/{zone_id}/dns_records", "POST", rec)
+    return full

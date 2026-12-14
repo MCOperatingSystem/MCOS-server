@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 TMP = tempfile.mkdtemp()
 os.environ["MCOS_SERVER_HOME"] = TMP
 
-from mcos_server import backups, dns, loaders, players, playit, props, rcon, servers  # noqa: E402
+from mcos_server import backups, cloudflare, dns, loaders, players, playit, props, rcon, servers  # noqa: E402
 
 
 def make_server(sid="test", **cfg):
@@ -213,6 +213,38 @@ class PlayitTunnel(unittest.TestCase):
             "agent_id": "agent-1", "local_ip": "127.0.0.1", "local_port": 25566}})
 
 
+class Cloudflare(unittest.TestCase):
+    def test_set_up_adds_or_updates(self):
+        calls = []
+        have = {"srv": []}
+
+        def fake(path, method="GET", body=None, token=None):
+            calls.append((method, path, body))
+            if method == "GET":
+                return have["srv"]
+            return {"id": "r1"}
+
+        real = cloudflare.api
+        cloudflare.api = fake
+        try:
+            full = cloudflare.set_up("example.com", "z1", "play", "abc.gl.at.ply.gg:12345")
+            have["srv"] = [{"id": "old", "type": "SRV"}]
+            cloudflare.set_up("example.com", "z1", "play", "abc.gl.at.ply.gg:12345")
+        finally:
+            cloudflare.api = real
+        self.assertEqual(full, "play.example.com")
+        writes = [(m, p) for m, p, _b in calls if m != "GET"]
+        self.assertEqual(writes, [("POST", "/zones/z1/dns_records"),
+                                  ("PUT", "/zones/z1/dns_records/old")])
+
+    def test_token_file_is_private(self):
+        cloudflare.save_token("t" * 40)
+        self.assertEqual(cloudflare.read_token(), "t" * 40)
+        self.assertEqual(os.stat(cloudflare.token_file()).st_mode & 0o777, 0o600)
+        cloudflare.sign_out()
+        self.assertIsNone(cloudflare.read_token())
+
+
 class Dns(unittest.TestCase):
     def test_srv_for_playit_port(self):
         full, recs = dns.records("Example.com", "play", "abc.gl.at.ply.gg:12345")
@@ -226,6 +258,15 @@ class Dns(unittest.TestCase):
         self.assertEqual(full, "example.com")
         self.assertEqual(recs[0]["Type"], "CNAME")
         self.assertEqual(recs[0]["Name"], "@")
+
+    def test_api_records(self):
+        full, recs = dns.api_records("example.com", "play", "abc.gl.at.ply.gg:12345")
+        self.assertEqual(recs, [{"type": "SRV", "name": "_minecraft._tcp.play.example.com",
+                                 "ttl": 1, "data": {"priority": 0, "weight": 5, "port": 12345,
+                                                    "target": "abc.gl.at.ply.gg"}}])
+        full, recs = dns.api_records("example.com", "mc", "abc.joinmc.link")
+        self.assertEqual(recs[0], {"type": "CNAME", "name": "mc.example.com",
+                                   "content": "abc.joinmc.link", "proxied": False, "ttl": 1})
 
     def test_bad_input(self):
         with self.assertRaises(ValueError):
