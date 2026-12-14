@@ -168,6 +168,9 @@ class CreatePage(QWidget):
         adv.addRow("Memory for the server", self.memory)
         lay.addWidget(self.advanced)
 
+        self.share = QCheckBox("Let friends join over the internet (playit.gg, free)")
+        self.share.setChecked(True)
+        lay.addWidget(self.share)
         self.eula = QCheckBox("I accept the Minecraft End User License Agreement")
         lay.addWidget(self.eula)
         link = note(f'<a href="{EULA}">Read the Minecraft EULA</a>', muted=False)
@@ -195,6 +198,7 @@ class CreatePage(QWidget):
         n = len(servers.all_servers())
         self.name.setText("My server" if n == 0 else f"My server {n + 1}")
         self.eula.setChecked(False)
+        self.share.setChecked(True)
         self.status.setText("")
         self.create_btn.setEnabled(True)
         self.advanced.setVisible(advanced)
@@ -249,12 +253,15 @@ class CreatePage(QWidget):
         memory = (self.memory.value() * 1024 if self.advanced.isVisible()
                   else servers.default_memory_mb())
         kind = self.kind()
+        share = self.share.isChecked()
         self.create_btn.setEnabled(False)
         self.bar.show()
 
         def done(s):
             self.bar.hide()
             self.win.show_server(s.id)
+            if share:
+                self.win.server_page.auto_share()
 
         def failed(msg):
             self.bar.hide()

@@ -8,13 +8,14 @@ import time
 
 from PyQt6.QtCore import Qt, QUrl
 from PyQt6.QtGui import QDesktopServices, QFont, QGuiApplication, QTextCursor
-from PyQt6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFormLayout, QHBoxLayout,
+from PyQt6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
+                             QGridLayout, QFormLayout, QHBoxLayout,
                              QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget,
                              QListWidgetItem, QPlainTextEdit, QProgressBar, QScrollArea,
                              QSpinBox, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout,
                              QWidget)
 
-from . import backups, loaders, modrinth, players, playit, servers
+from . import backups, dns, loaders, modrinth, players, playit, servers
 from .ui_common import (ask, background, button, card, local_address, note, set_status,
                         size_text, tell, title)
 
@@ -38,6 +39,95 @@ def copy_row(label_text):
     row.addWidget(b)
     row.addStretch()
     return row, lab, b
+
+
+class CustomAddressDialog(QDialog):
+    """Your own address (domain) for the server: shows the records to add in Cloudflare."""
+
+    def __init__(self, parent, s, direct):
+        super().__init__(parent)
+        self.s = s
+        self.setWindowTitle("Use my own address")
+        self.resize(640, 520)
+        lay = QVBoxLayout(self)
+        lay.addWidget(title("Use your own address", 14))
+        lay.addWidget(note("Friends can then type an address like play.example.com. You need "
+                           "a domain (for example bought on Cloudflare Registrar)."))
+        form = QFormLayout()
+        c = s.cfg.get("custom", {})
+        self.domain = QLineEdit(c.get("domain", ""))
+        self.domain.setPlaceholderText("example.com")
+        self.sub = QLineEdit(c.get("sub", "play"))
+        self.sub.setPlaceholderText("empty: the domain itself")
+        self.target = QLineEdit(direct or c.get("target", ""))
+        self.target.setPlaceholderText("abc.gl.at.ply.gg:12345")
+        form.addRow("Your domain", self.domain)
+        form.addRow("In front of it", self.sub)
+        form.addRow("playit.gg address", self.target)
+        lay.addLayout(form)
+        if not direct:
+            lay.addWidget(note("The playit.gg address with its port number is on playit.gg's "
+                               "page of your tunnel (it ends in ply.gg:NUMBERS)."))
+        lay.addWidget(title("In Cloudflare", 12))
+        lay.addWidget(note("Your domain → DNS → Records → Add record, and fill it in like "
+                           "this:"))
+        self.records_box = QWidget()
+        self.grid = QGridLayout(self.records_box)
+        lay.addWidget(self.records_box)
+        self.result = note("", muted=False)
+        lay.addWidget(self.result)
+        lay.addStretch()
+        buttons = QDialogButtonBox()
+        buttons.addButton("Save", QDialogButtonBox.ButtonRole.AcceptRole)
+        buttons.addButton("Cancel", QDialogButtonBox.ButtonRole.RejectRole)
+        buttons.accepted.connect(self.save)
+        buttons.rejected.connect(self.reject)
+        lay.addWidget(buttons)
+        for w in (self.domain, self.sub, self.target):
+            w.textChanged.connect(self.update_records)
+        self.full = None
+        self.update_records()
+
+    def update_records(self):
+        while self.grid.count():
+            w = self.grid.takeAt(0).widget()
+            if w:
+                w.deleteLater()
+        self.full = None
+        if not self.domain.text().strip():
+            self.result.setText("")
+            return
+        try:
+            full, recs = dns.records(self.domain.text(), self.sub.text(), self.target.text())
+        except ValueError as e:
+            self.result.setText(str(e))
+            return
+        row = 0
+        for rec in recs:
+            for field, value in rec.items():
+                self.grid.addWidget(QLabel(field), row, 0)
+                v = QLabel(value)
+                v.setStyleSheet("font-weight: bold;")
+                v.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+                self.grid.addWidget(v, row, 1)
+                if field not in ("Type", "TTL", "Proxy status"):
+                    self.grid.addWidget(button("Copy", lambda _=False, t=value:
+                                               QGuiApplication.clipboard().setText(t)), row, 2)
+                row += 1
+        self.full = full
+        self.result.setText(f"Then your friends type {full} in Multiplayer. It can take a few "
+                            "minutes before it works.")
+
+    def save(self):
+        if self.full:
+            self.s.cfg["custom"] = {"domain": dns.clean_domain(self.domain.text()),
+                                    "sub": dns.clean_domain(self.sub.text()),
+                                    "target": self.target.text().strip(),
+                                    "address": self.full}
+        else:
+            self.s.cfg.pop("custom", None)
+        self.s.save()
+        self.accept()
 
 
 class ServerPage(QWidget):
@@ -167,6 +257,8 @@ class ServerPage(QWidget):
         jl.addWidget(note("Over the internet:", muted=False))
         row, self.net_addr, self.net_copy = copy_row("")
         jl.addLayout(row)
+        row, self.own_addr, self.own_copy = copy_row("")
+        jl.addLayout(row)
         self.share_btn = button("Set up playing with friends over the internet",
                                 lambda: self.tabs.setCurrentWidget(self.share_tab))
         jl.addWidget(self.share_btn, alignment=Qt.AlignmentFlag.AlignLeft)
@@ -205,10 +297,14 @@ class ServerPage(QWidget):
 
     def refresh_net_address(self):
         addr = playit.address_for(self.s.port, self.tunnels) if playit.linked() else None
+        own = self.s.cfg.get("custom", {}).get("address") if playit.linked() else None
         self.net_addr.setText(addr or "")
         self.net_addr.setVisible(bool(addr))
         self.net_copy.setVisible(bool(addr))
-        self.share_btn.setVisible(not addr)
+        self.own_addr.setText(own or "")
+        self.own_addr.setVisible(bool(own))
+        self.own_copy.setVisible(bool(own))
+        self.share_btn.setVisible(not addr and not own)
 
     def refresh_usage(self):
         u = self.s.usage() if self.state in ("running", "starting") else None
@@ -698,7 +794,8 @@ class ServerPage(QWidget):
             QUrl(playit.TUNNELS_PAGE)))
         self.check_btn = button("Check again", lambda: self.refresh_share(check_tunnels=True))
         self.unlink_btn = button("Stop sharing", self.share_stop, danger=True)
-        for b in (self.share_go, self.tunnels_btn, self.check_btn):
+        self.custom_btn = button("Use my own address (custom domain)…", self.custom_address)
+        for b in (self.share_go, self.tunnels_btn, self.check_btn, self.custom_btn):
             brow.addWidget(b)
         brow.addStretch()
         brow.addWidget(self.unlink_btn)
@@ -720,6 +817,8 @@ class ServerPage(QWidget):
         self.tunnels_btn.setVisible(linked)
         self.check_btn.setVisible(linked and not addr)
         self.unlink_btn.setVisible(linked)
+        self.custom_btn.setVisible(linked)
+        own = self.s.cfg.get("custom", {}).get("address")
         if not linked:
             self.share_steps.setText("Press the button: playit.gg's page opens. Sign in (or "
                                      "make a free account) and accept this computer.")
@@ -728,7 +827,8 @@ class ServerPage(QWidget):
         elif addr:
             on = playit.running()
             self.share_steps.setText(
-                "Your friends type this address in Multiplayer → Add Server:" if on else
+                ("Your friends type this address in Multiplayer → Add Server" +
+                 (f" (or your own: {own})" if own else "") + ":") if on else
                 "Sharing is paused. Press Resume sharing so friends can join again.")
             self.share_go.setText("Resume sharing")
             self.share_go.setVisible(not on)
@@ -782,6 +882,22 @@ class ServerPage(QWidget):
                 self.share_steps.setText(msg + "\n\n" + self.share_steps.text())
 
         background(work, lambda _r: end(), end, prog)
+
+    def custom_address(self):
+        t = playit.tunnel_for(self.s.port, self.tunnels)
+        if CustomAddressDialog(self, self.s, t[3] if t else None).exec():
+            self.refresh_share()
+            self.refresh_net_address()
+
+    def auto_share(self):
+        """New servers are shared through playit.gg by default."""
+        self.tabs.setCurrentWidget(self.share_tab)
+        if playit.linked():
+            if not playit.running():
+                playit.start()
+            self.refresh_share(check_tunnels=True)
+        else:
+            self.share_step()
 
     def share_stop(self):
         if ask(self, "Stop sharing", "Stop sharing? Friends can't join over the internet "

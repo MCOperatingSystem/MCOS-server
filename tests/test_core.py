@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 TMP = tempfile.mkdtemp()
 os.environ["MCOS_SERVER_HOME"] = TMP
 
-from mcos_server import backups, loaders, players, playit, props, rcon, servers  # noqa: E402
+from mcos_server import backups, dns, loaders, players, playit, props, rcon, servers  # noqa: E402
 
 
 def make_server(sid="test", **cfg):
@@ -161,17 +161,47 @@ class Servers(unittest.TestCase):
 
 class Playit(unittest.TestCase):
     def test_address_for(self):
-        found = [("a.joinmc.link", 25565, "minecraft-java"), ("b.joinmc.link", 25566, "minecraft-java")]
+        found = [("a.joinmc.link", 25565, "minecraft-java", None),
+                 ("b.joinmc.link", 25566, "minecraft-java", None)]
         self.assertEqual(playit.address_for(25566, found), "b.joinmc.link")
         self.assertIsNone(playit.address_for(25570, found))
-        self.assertEqual(playit.address_for(25565, [("c.joinmc.link", None, "minecraft-java")]),
+        self.assertEqual(playit.address_for(25565, [("c.joinmc.link", None, "minecraft-java", None)]),
                          "c.joinmc.link")
+
+    def test_parse_tunnels(self):
+        data = {"status": "success", "data": {"tunnels": [
+            {"display_address": "cool.joinmc.link", "tunnel_type": "minecraft-java",
+             "alloc": {"assigned_srv": "abc.gl.at.ply.gg:12345"},
+             "agent_config": {"local_ip": "127.0.0.1", "local_port": 25565}}]}}
+        self.assertEqual(playit.parse_tunnels(data),
+                         [("cool.joinmc.link", 25565, "minecraft-java", "abc.gl.at.ply.gg:12345")])
 
     def test_secret(self):
         os.makedirs(os.path.dirname(playit.secret_file()), exist_ok=True)
         with open(playit.secret_file(), "w") as f:
             f.write('secret_key = "abc123"\n')
         self.assertEqual(playit.read_secret(), "abc123")
+
+
+class Dns(unittest.TestCase):
+    def test_srv_for_playit_port(self):
+        full, recs = dns.records("Example.com", "play", "abc.gl.at.ply.gg:12345")
+        self.assertEqual(full, "play.example.com")
+        self.assertEqual(recs, [{"Type": "SRV", "Name": "_minecraft._tcp.play", "Priority": "0",
+                                 "Weight": "5", "Port": "12345", "Target": "abc.gl.at.ply.gg",
+                                 "TTL": "Auto"}])
+
+    def test_cname_on_default_port_and_root(self):
+        full, recs = dns.records("https://example.com/", "", "abc.joinmc.link")
+        self.assertEqual(full, "example.com")
+        self.assertEqual(recs[0]["Type"], "CNAME")
+        self.assertEqual(recs[0]["Name"], "@")
+
+    def test_bad_input(self):
+        with self.assertRaises(ValueError):
+            dns.records("not a domain", "play", "abc.gl.at.ply.gg:1")
+        with self.assertRaises(ValueError):
+            dns.records("example.com", "play", "abc.gl.at.ply.gg:99999")
 
 
 if __name__ == "__main__":

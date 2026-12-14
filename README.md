@@ -19,8 +19,10 @@ default. More settings are in ☰ → Advanced mode.
 - **Console** with the server's log and commands.
 - **Processor and memory use**, players online.
 - **Play with friends over the internet** with [playit.gg](https://playit.gg) (free, no
-  router settings): sign in on playit.gg's page, add a Minecraft Java tunnel, and the
-  address shows up in the app.
+  router settings), on by default for new servers: sign in on playit.gg's page, add a
+  Minecraft Java tunnel, and the address shows up in the app. **Use my own address**
+  shows the DNS records to add in Cloudflare for your own domain (e.g. play.example.com:
+  an SRV record to the playit.gg address and port).
 
 Servers keep running when the window is closed (and while you play).
 

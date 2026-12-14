@@ -7,7 +7,6 @@ root is needed. Linking uses playit's claim flow: the player signs in on playit.
 page and accepts this computer, MC OS Server never sees their account. The agent then
 runs as the user service mcos-server-playit (`mcos-server --playit`)."""
 
-import json
 import os
 import platform
 import re
@@ -128,13 +127,22 @@ def exec_agent():
                        "-l", log_file()])
 
 
+HOSTPORT = re.compile(r"^[A-Za-z0-9.-]+\.[A-Za-z]{2,}:\d{1,5}$")
+
+
 def tunnels():
-    """[(address, local port or None, type)] of this computer's playit.gg tunnels."""
+    """[(address, local port or None, type, direct "host:port" or None)] of this
+    computer's playit.gg tunnels. The direct address (with its port) is what a custom
+    domain's SRV record points to."""
     key = read_secret()
     if not key:
         return []
     data = net.get_json(f"{API}/v1/agents/rundata", data={},
                         headers={"Authorization": f"Agent-Key {key}"})
+    return parse_tunnels(data)
+
+
+def parse_tunnels(data):
     found = []
 
     def port_in(d):
@@ -147,10 +155,21 @@ def tunnels():
                     return p
         return None
 
+    def hostport_in(x):
+        if isinstance(x, str):
+            return x if HOSTPORT.match(x) else None
+        items = x.values() if isinstance(x, dict) else x if isinstance(x, list) else []
+        for v in items:
+            hp = hostport_in(v)
+            if hp:
+                return hp
+        return None
+
     def walk(x):
         if isinstance(x, dict):
             if isinstance(x.get("display_address"), str):
-                found.append((x["display_address"], port_in(x), x.get("tunnel_type") or ""))
+                found.append((x["display_address"], port_in(x), x.get("tunnel_type") or "",
+                              hostport_in(x)))
                 return
             for v in x.values():
                 walk(v)
@@ -162,14 +181,15 @@ def tunnels():
     return found
 
 
-def address_for(port, found):
-    """The playit.gg address that leads to local port `port`, if there's one."""
-    for addr, p, _t in found:
-        if p == port:
-            return addr
-    mc = [a for a, p, t in found if p is None and "minecraft" in str(t).lower()]
+def tunnel_for(port, found):
+    """The tunnel that leads to local port `port`, if there's one."""
+    for t in found:
+        if t[1] == port:
+            return t
+    mc = [t for t in found if t[1] is None and "minecraft" in str(t[2]).lower()]
     return mc[0] if len(mc) == 1 else None
 
 
-def dump(found):
-    return json.dumps(found)
+def address_for(port, found):
+    t = tunnel_for(port, found)
+    return t[0] if t else None
