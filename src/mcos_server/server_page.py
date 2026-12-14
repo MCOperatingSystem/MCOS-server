@@ -109,11 +109,6 @@ class CustomAddressDialog(QDialog):
         self.setup_btn = button("Set it up for me", self.cf_setup, primary=True)
         zrow.addWidget(self.setup_btn)
         il.addLayout(zrow)
-        brow = QHBoxLayout()
-        brow.addWidget(note("No domain yet?"))
-        brow.addWidget(button("Buy one on Cloudflare…", self.cf_buy))
-        brow.addStretch()
-        il.addLayout(brow)
         al.addWidget(self.cf_in)
         self.cf_status = note("", muted=False)
         al.addWidget(self.cf_status)
@@ -184,24 +179,6 @@ class CustomAddressDialog(QDialog):
             self.cf_status.setText("Cloudflare opened in your web browser: sign in, press "
                                    "Continue to summary → Create Token, then copy the token "
                                    "into the box below.")
-
-    def cf_buy(self):
-        """Cloudflare Registrar's own page, signed in already; the domain list refreshes
-        when its window closes."""
-        w = signin.open_signin(
-            self, cloudflare.REGISTER_PAGE, title="Buy a domain on Cloudflare",
-            text="Search for a name, buy it on Cloudflare's page, then close this window: "
-                 "your new domain shows up in the list.")
-        if w:
-            w.finished.connect(self.cf_reload_zones)
-        else:
-            self.cf_status.setText("Cloudflare opened in your web browser. When you've bought "
-                                   "the domain, press Sign out and sign in again here to see "
-                                   "it.")
-
-    def cf_reload_zones(self):
-        self.zone.clear()
-        self.cf_refresh()
 
     def cf_try_tokens(self, candidates):
         candidates = [c for c in (candidates or []) if c]

@@ -19,8 +19,6 @@ TOKEN_PAGE = ("https://dash.cloudflare.com/profile/api-tokens?permissionGroupKey
               + urllib.parse.quote(json.dumps(PERMISSIONS, separators=(",", ":")))
               + "&accountId=*&zoneId=all&name=" + urllib.parse.quote("MC OS Server"))
 
-REGISTER_PAGE = "https://dash.cloudflare.com/?to=/:account/registrar/register"
-
 # run in Cloudflare's page: a freshly made token is shown once, in a field or code block
 FIND_TOKEN_JS = r"""
 (function () {
