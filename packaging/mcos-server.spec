@@ -9,6 +9,8 @@ BuildArch:      noarch
 BuildRequires:  desktop-file-utils
 Requires:       python3
 Requires:       python3-pyqt6
+# playit.gg sign-in inside the app
+Requires:       python3-pyqt6-webengine
 Requires:       systemd
 
 %description

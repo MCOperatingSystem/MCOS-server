@@ -4,7 +4,7 @@
 import os
 import sys
 
-from PyQt6.QtCore import QTimer, QUrl
+from PyQt6.QtCore import Qt, QTimer, QUrl
 from PyQt6.QtGui import QAction, QDesktopServices, QIcon
 from PyQt6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QFormLayout,
                              QHBoxLayout, QLineEdit, QMainWindow, QMenu, QProgressBar,
@@ -12,6 +12,7 @@ from PyQt6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, Q
                              QVBoxLayout, QWidget)
 
 from . import loaders, paths, servers
+from . import signin  # Qt WebEngine must be loaded before the QApplication is made
 from .ui_common import (STYLE, background, button, card, load_settings, note, save_settings,
                         set_status, tell, title)
 
@@ -168,6 +169,9 @@ class CreatePage(QWidget):
         adv.addRow("Memory for the server", self.memory)
         lay.addWidget(self.advanced)
 
+        self.share = QCheckBox("Let friends join over the internet (playit.gg, free)")
+        self.share.setChecked(True)
+        lay.addWidget(self.share)
         self.eula = QCheckBox("I accept the Minecraft End User License Agreement")
         lay.addWidget(self.eula)
         link = note(f'<a href="{EULA}">Read the Minecraft EULA</a>', muted=False)
@@ -195,6 +199,7 @@ class CreatePage(QWidget):
         n = len(servers.all_servers())
         self.name.setText("My server" if n == 0 else f"My server {n + 1}")
         self.eula.setChecked(False)
+        self.share.setChecked(True)
         self.status.setText("")
         self.create_btn.setEnabled(True)
         self.advanced.setVisible(advanced)
@@ -249,12 +254,15 @@ class CreatePage(QWidget):
         memory = (self.memory.value() * 1024 if self.advanced.isVisible()
                   else servers.default_memory_mb())
         kind = self.kind()
+        share = self.share.isChecked()
         self.create_btn.setEnabled(False)
         self.bar.show()
 
         def done(s):
             self.bar.hide()
             self.win.show_server(s.id)
+            if share:
+                self.win.server_page.auto_share()
 
         def failed(msg):
             self.bar.hide()
@@ -381,6 +389,8 @@ class Window(QMainWindow):
 
 
 def main(fullscreen=False):
+    if signin.available():
+        QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
     app = QApplication(sys.argv)
     app.setApplicationName("MC OS Server")
     app.setDesktopFileName("mcos-server")
