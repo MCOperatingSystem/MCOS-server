@@ -113,10 +113,12 @@ def zones():
         page += 1
 
 
-def set_up(zone_name, zone_id, sub, target):
+def set_up(zone_name, zone_id, sub, target, old=None):
     """Adds (or updates) the records that send SUB.ZONE to the playit.gg address.
-    Returns the address players type."""
+    Returns (the address players type, what to keep so they can be removed again).
+    `old` is what an earlier set_up returned: its records that aren't used now go."""
     full, records = dns.api_records(zone_name, sub, target)
+    made = []
     for rec in records:
         q = urllib.parse.urlencode({"type": rec["type"], "name": rec["name"]})
         existing = api(f"/zones/{zone_id}/dns_records?{q}") or []
@@ -129,6 +131,61 @@ def set_up(zone_name, zone_id, sub, target):
                                           f"{other['type']} record. Pick another name.")
         if existing:
             api(f"/zones/{zone_id}/dns_records/{existing[0]['id']}", "PUT", rec)
+            rid = existing[0]["id"]
         else:
-            api(f"/zones/{zone_id}/dns_records", "POST", rec)
-    return full
+            rid = (api(f"/zones/{zone_id}/dns_records", "POST", rec) or {}).get("id")
+        made.append({"id": rid, "type": rec["type"], "name": rec["name"]})
+    kept = {"zone_id": zone_id, "records": made}
+    if old:
+        ids = {r["id"] for r in made}
+        stale = [r for r in old.get("records", []) if r.get("id") not in ids]
+        if stale:
+            try:
+                remove({"zone_id": old.get("zone_id"), "records": stale})
+            except CloudflareError:
+                pass  # the new address works; an old record left over does no harm
+    return full, kept
+
+
+def remove(kept):
+    """Deletes the records set_up made (what it returned)."""
+    zid = kept.get("zone_id")
+    for rec in kept.get("records", []):
+        if not (zid and rec.get("id")):
+            continue
+        try:
+            api(f"/zones/{zid}/dns_records/{rec['id']}", "DELETE")
+        except CloudflareError as e:
+            if "not exist" not in str(e).lower() and "not found" not in str(e).lower():
+                raise
+
+
+def remove_for(custom):
+    """Deletes a server's own-address records on Cloudflare. `custom` is the server's
+    "custom" setting. Older versions didn't keep the record ids: then only records whose
+    name and target are exactly what the app would have made go."""
+    if not custom or not read_token():
+        return
+    if custom.get("cloudflare"):
+        remove(custom["cloudflare"])
+        return
+    domain, target = custom.get("domain"), custom.get("target")
+    if not (domain and target):
+        return
+    try:
+        _full, records = dns.api_records(domain, custom.get("sub", ""), target)
+    except ValueError:
+        return
+    zid = dict(zones()).get(dns.clean_domain(domain))
+    if not zid:
+        return
+    made = []
+    for rec in records:
+        q = urllib.parse.urlencode({"type": rec["type"], "name": rec["name"]})
+        for found in api(f"/zones/{zid}/dns_records?{q}") or []:
+            same = (found.get("content") == rec.get("content") if rec["type"] == "CNAME"
+                    else all((found.get("data") or {}).get(k) == v
+                             for k, v in rec["data"].items()))
+            if same:
+                made.append({"id": found["id"]})
+    remove({"zone_id": zid, "records": made})

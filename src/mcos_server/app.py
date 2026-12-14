@@ -11,7 +11,7 @@ from PyQt6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, Q
                              QRadioButton, QScrollArea, QSpinBox, QStackedWidget, QToolButton,
                              QVBoxLayout, QWidget)
 
-from . import loaders, paths, servers
+from . import cloudflare, loaders, paths, playit, servers
 from . import signin  # Qt WebEngine must be loaded before the QApplication is made
 from .ui_common import (STYLE, ask, background, button, card, load_settings, note,
                         save_settings, set_status, tell, title)
@@ -368,7 +368,7 @@ class Window(QMainWindow):
         """Asks, then stops the server and deletes it (in the background: stopping can take
         a moment while the world is saved)."""
         s = servers.Server(sid)
-        if not ask(self, "Delete server", f"Delete {s.name}, its world and its backups?\n\n"
+        if not ask(self, "Delete server", f"Delete {s.name}, its world, its backups and its internet address?\n\n"
                                           "They go to the trash, if this computer has one.",
                    yes="Delete", danger=True):
             return
@@ -376,16 +376,33 @@ class Window(QMainWindow):
         self.deleting.add(sid)
         self.home.refresh()
 
-        def done(_r):
+        def work(_p):
+            # its own address on Cloudflare and its playit.gg tunnel go too
+            left = []
+            try:
+                cloudflare.remove_for(s.cfg.get("custom"))
+            except Exception as e:  # noqa: BLE001 - deleting the server matters more
+                left.append(f"its address on Cloudflare ({e})")
+            try:
+                playit.remove_tunnel(s.port)
+            except Exception as e:  # noqa: BLE001
+                left.append(f"its playit.gg tunnel ({e})")
+            servers.delete(s)
+            return left
+
+        def done(left):
             self.deleting.discard(sid)
             self.home.refresh()
+            if left:
+                tell(self, "The server is deleted, but the app couldn't remove "
+                           + " or ".join(left) + ".")
 
         def failed(msg):
             self.deleting.discard(sid)
             self.home.refresh()
             tell(self, "Couldn't delete the server: " + msg)
 
-        background(lambda _p: servers.delete(s), done, failed)
+        background(work, done, failed)
 
     def start_server(self, sid, then=None):
         """Starts a server; gets the Java it needs first if this computer lacks it."""
