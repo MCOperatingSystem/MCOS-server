@@ -1,0 +1,60 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# MC OS Server: run Minecraft servers on this computer, simply.
+#
+#   mcos-server                 opens the window
+#   mcos-server --fullscreen    opens it fullscreen (MC OS's Minecraft session)
+#   mcos-server --run ID        starts server ID (what the mcos-server@ID service runs)
+#   mcos-server --backup ID     automatic backup of server ID (mcos-server-backup@ID timer)
+#   mcos-server --playit        runs playit.gg (the mcos-server-playit service)
+
+import os
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+for lib in ("/usr/lib/mcos-server", HERE):
+    if os.path.isdir(os.path.join(lib, "mcos_server")):
+        sys.path.insert(0, lib)
+        break
+
+
+def run(sid):
+    from mcos_server import java, servers
+    s = servers.Server(sid)
+    if not s.cfg:
+        sys.exit(f"There's no server called {sid}.")
+    java.ensure(s.cfg.get("java", 21), lambda text: print(text, flush=True))
+    s.prepare()
+    cmd = s.launch_command()
+    os.chdir(s.folder)
+    print("Starting:", " ".join(cmd), flush=True)
+    os.execv(cmd[0], cmd)
+
+
+def backup(sid):
+    from mcos_server import backups, servers
+    s = servers.Server(sid)
+    if not s.cfg:
+        sys.exit(f"There's no server called {sid}.")
+    b = backups.automatic(s)
+    print(f"Backed up to {b.path}" if b else "Nothing changed since the last backup.")
+
+
+def main():
+    args = sys.argv[1:]
+    if len(args) == 2 and args[0] == "--run":
+        return run(args[1])
+    if len(args) == 2 and args[0] == "--backup":
+        return backup(args[1])
+    if args == ["--playit"]:
+        from mcos_server import playit
+        return playit.exec_agent()
+    if args and args[0] in ("-h", "--help"):
+        print("usage: mcos-server [--fullscreen | --run ID | --backup ID | --playit]")
+        return 0
+    from mcos_server import app
+    return app.main(fullscreen="--fullscreen" in args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

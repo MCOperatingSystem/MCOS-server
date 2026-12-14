@@ -1,0 +1,9 @@
+# Automatic backup of a MC OS Server server's world (when it changed).
+[Unit]
+Description=Back up Minecraft server %i (MC OS Server)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/mcos-server --backup %i
+Nice=10
+IOSchedulingClass=idle

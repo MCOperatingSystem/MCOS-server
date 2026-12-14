@@ -1,0 +1,11 @@
+# How often is set by MC OS Server in mcos-server-backup@ID.timer.d/schedule.conf.
+[Unit]
+Description=Back up Minecraft server %i regularly (MC OS Server)
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target
