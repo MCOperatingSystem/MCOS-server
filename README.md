@@ -63,6 +63,9 @@ playit.gg sign-in window; without it the sign-in page opens in the web browser).
 
 The app's icon is the theme's `network-server` icon until it has its own.
 
+The MCOS Store's "Build from source" (advanced mode) builds the newest code with
+`mcos-build.json` and `packaging/mcos-build.sh`, the same steps as CI.
+
 ## License
 
 GPL-3.0-or-later.

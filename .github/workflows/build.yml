@@ -56,7 +56,8 @@ jobs:
         run: dnf -y install rpm-build rpmdevtools desktop-file-utils systemd-rpm-macros python3 python3-pyqt6 python3-pyqt6-webengine mesa-libEGL libxkbcommon
       - name: Test
         run: |
-          bash -n packaging/install.sh packaging/debian/build-deb.sh
+          bash -n packaging/install.sh packaging/debian/build-deb.sh packaging/mcos-build.sh
+          python3 -c "import json; json.load(open('mcos-build.json'))"
           python3 -m py_compile src/mcos-server src/mcos_server/*.py
           python3 -m unittest discover -s tests -v
           # every module loads (the window too)
