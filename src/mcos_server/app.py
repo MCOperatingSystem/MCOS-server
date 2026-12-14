@@ -13,8 +13,8 @@ from PyQt6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, Q
 
 from . import loaders, paths, servers
 from . import signin  # Qt WebEngine must be loaded before the QApplication is made
-from .ui_common import (STYLE, background, button, card, load_settings, note, save_settings,
-                        set_status, tell, title)
+from .ui_common import (STYLE, ask, background, button, card, load_settings, note,
+                        save_settings, set_status, tell, title)
 
 EULA = "https://aka.ms/MinecraftEULA"
 
@@ -46,7 +46,7 @@ class HomePage(QWidget):
         self.cards = {}
 
     def refresh(self):
-        found = servers.all_servers()
+        found = [s for s in servers.all_servers() if s.id not in self.win.deleting]
         ids = [s.id for s in found]
         if ids != list(self.cards):
             for w in self.cards.values():
@@ -81,6 +81,7 @@ class HomePage(QWidget):
         lay.addWidget(c.start)
         lay.addWidget(c.stop)
         lay.addWidget(button("Open", lambda: self.win.show_server(s.id)))
+        lay.addWidget(button("Delete…", lambda: self.win.delete_server(s.id), danger=True))
         return c
 
 
@@ -280,6 +281,7 @@ class Window(QMainWindow):
         self.setWindowIcon(QIcon.fromTheme("network-server"))
         self.resize(1000, 720)
         self.settings = load_settings()
+        self.deleting = set()
 
         central = QWidget()
         outer = QVBoxLayout(central)
@@ -361,6 +363,29 @@ class Window(QMainWindow):
             self.stack.removeWidget(self.server_page)
             self.server_page.deleteLater()
             self.server_page = None
+
+    def delete_server(self, sid):
+        """Asks, then stops the server and deletes it (in the background: stopping can take
+        a moment while the world is saved)."""
+        s = servers.Server(sid)
+        if not ask(self, "Delete server", f"Delete {s.name}, its world and its backups?\n\n"
+                                          "They go to the trash, if this computer has one.",
+                   yes="Delete", danger=True):
+            return
+        self.show_home()
+        self.deleting.add(sid)
+        self.home.refresh()
+
+        def done(_r):
+            self.deleting.discard(sid)
+            self.home.refresh()
+
+        def failed(msg):
+            self.deleting.discard(sid)
+            self.home.refresh()
+            tell(self, "Couldn't delete the server: " + msg)
+
+        background(lambda _p: servers.delete(s), done, failed)
 
     def start_server(self, sid, then=None):
         """Starts a server; gets the Java it needs first if this computer lacks it."""

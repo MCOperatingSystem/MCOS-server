@@ -1288,9 +1288,4 @@ class ServerPage(QWidget):
                    lambda m: self.settings_note.setText(m))
 
     def delete_server(self):
-        if not ask(self, "Delete server", f"Delete {self.s.name}, its world and its backups?\n\n"
-                                          "They go to the trash, if this computer has one.",
-                   yes="Delete", danger=True):
-            return
-        servers.delete(self.s)
-        self.win.show_home()
+        self.win.delete_server(self.s.id)

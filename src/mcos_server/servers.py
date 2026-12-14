@@ -343,12 +343,20 @@ def delete(s):
     for folder in (s.folder, paths.backups(s.id)):
         if os.path.exists(folder) and not trash(folder):
             shutil.rmtree(folder, ignore_errors=True)
+        if os.path.exists(folder):  # the trash said yes but kept it, or a file was locked
+            shutil.rmtree(folder, ignore_errors=True)
+    if os.path.exists(s.folder):
+        raise RuntimeError(f"Couldn't delete {s.folder}. Is a file in it open somewhere?")
 
 
 def trash(path):
     for tool in (["gio", "trash"], ["kioclient", "move"]):
         if shutil.which(tool[0]):
             args = tool + [path] + (["trash:/"] if tool[0] == "kioclient" else [])
-            if subprocess.run(args, capture_output=True).returncode == 0:
-                return True
+            try:
+                if subprocess.run(args, capture_output=True, timeout=60).returncode == 0 \
+                        and not os.path.exists(path):
+                    return True
+            except subprocess.TimeoutExpired:
+                pass
     return False

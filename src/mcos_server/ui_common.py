@@ -140,7 +140,7 @@ def ask(parent, title_text, text, yes="Yes", no="Cancel", danger=False):
     y = box.addButton(yes, QMessageBox.ButtonRole.AcceptRole)
     box.addButton(no, QMessageBox.ButtonRole.RejectRole)
     box.exec()
-    return box.clickedButton() is y
+    return box.clickedButton() == y
 
 
 def tell(parent, text, title_text="MC OS Server"):
