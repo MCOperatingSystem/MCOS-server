@@ -15,7 +15,7 @@ from PyQt6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QF
                              QSpinBox, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout,
                              QWidget)
 
-from . import backups, dns, loaders, modrinth, players, playit, servers
+from . import backups, dns, loaders, modrinth, players, playit, servers, signin
 from .ui_common import (ask, background, button, card, local_address, note, set_status,
                         size_text, tell, title)
 
@@ -778,8 +778,8 @@ class ServerPage(QWidget):
         lay = QVBoxLayout(w)
         lay.addWidget(title("Let friends join over the internet", 14))
         lay.addWidget(note("MC OS Server uses playit.gg: free, and no router settings. You "
-                           "need a free playit.gg account (you make it on playit.gg's own "
-                           "page)."))
+                           "only sign in to playit.gg (or make a free account), the rest "
+                           "happens by itself."))
         self.share_steps = note("", muted=False)
         lay.addWidget(self.share_steps)
         self.claim_link = QLabel()
@@ -788,19 +788,28 @@ class ServerPage(QWidget):
         lay.addWidget(self.claim_link)
         row, self.share_addr, self.share_copy = copy_row("")
         lay.addLayout(row)
+        self.share_bar = QProgressBar()
+        self.share_bar.setRange(0, 0)
+        self.share_bar.setMaximumWidth(200)
+        self.share_bar.hide()
+        lay.addWidget(self.share_bar)
         brow = QHBoxLayout()
         self.share_go = button("", self.share_step, primary=True)
+        self.retry_btn = button("Try again", lambda: self.make_tunnel(force=True))
+        self.custom_btn = button("Use my own address (custom domain)…", self.custom_address)
         self.tunnels_btn = button("Open playit.gg", lambda: QDesktopServices.openUrl(
             QUrl(playit.TUNNELS_PAGE)))
-        self.check_btn = button("Check again", lambda: self.refresh_share(check_tunnels=True))
-        self.unlink_btn = button("Stop sharing", self.share_stop, danger=True)
-        self.custom_btn = button("Use my own address (custom domain)…", self.custom_address)
-        for b in (self.share_go, self.tunnels_btn, self.check_btn, self.custom_btn):
+        for b in (self.share_go, self.retry_btn, self.custom_btn, self.tunnels_btn):
             brow.addWidget(b)
         brow.addStretch()
+        self.unlink_btn = button("Stop sharing", self.share_stop, danger=True)
         brow.addWidget(self.unlink_btn)
         lay.addLayout(brow)
         self.share_busy = False
+        self.tunnel_busy = False
+        self.tunnel_error = None
+        self.tunnel_tried = 0
+        self.signin_window = None
         lay.addStretch()
         return w
 
@@ -810,18 +819,21 @@ class ServerPage(QWidget):
         port = self.s.port
         linked = playit.linked()
         addr = playit.address_for(port, self.tunnels) if linked else None
+        own = self.s.cfg.get("custom", {}).get("address")
         self.claim_link.clear()
         self.share_addr.setText(addr or "")
         self.share_addr.setVisible(bool(addr))
         self.share_copy.setVisible(bool(addr))
-        self.tunnels_btn.setVisible(linked)
-        self.check_btn.setVisible(linked and not addr)
         self.unlink_btn.setVisible(linked)
-        self.custom_btn.setVisible(linked)
-        own = self.s.cfg.get("custom", {}).get("address")
+        self.custom_btn.setVisible(bool(addr))
+        self.tunnels_btn.setVisible(linked and self.adv)
+        self.share_bar.setVisible(self.tunnel_busy)
+        self.retry_btn.setVisible(linked and not addr and bool(self.tunnel_error)
+                                  and not self.tunnel_busy)
         if not linked:
-            self.share_steps.setText("Press the button: playit.gg's page opens. Sign in (or "
-                                     "make a free account) and accept this computer.")
+            self.share_steps.setText((self.tunnel_error + "\n\n" if self.tunnel_error else "") +
+                                     "Press the button and sign in to playit.gg (or make a "
+                                     "free account). That's all.")
             self.share_go.setText("Share with friends")
             self.share_go.show()
         elif addr:
@@ -833,11 +845,12 @@ class ServerPage(QWidget):
             self.share_go.setText("Resume sharing")
             self.share_go.setVisible(not on)
         else:
-            self.share_steps.setText(
-                "Almost done: one step on playit.gg. Press Open playit.gg, then Add Tunnel → "
-                f"type Minecraft Java → local address 127.0.0.1, port {port}. "
-                "Come back here and the address shows up by itself.")
             self.share_go.hide()
+            self.share_steps.setText(self.tunnel_error or "Making your server's internet "
+                                                          "address…")
+            if not playit.running():
+                playit.start()
+            self.make_tunnel()
         if linked and (check_tunnels or time.monotonic() - self.tunnels_checked > 15):
             self.tunnels_checked = time.monotonic()
 
@@ -847,13 +860,37 @@ class ServerPage(QWidget):
                 self.refresh_net_address()
             background(lambda _p: playit.tunnels(), got, lambda _m: None)
 
+    def make_tunnel(self, force=False):
+        """Has playit.gg make this server's Minecraft tunnel (no clicking on playit.gg)."""
+        if self.tunnel_busy or (not force and self.tunnel_error and
+                                time.monotonic() - self.tunnel_tried < 60):
+            return
+        self.tunnel_busy = True
+        self.tunnel_error = None
+        self.tunnel_tried = time.monotonic()
+        name = f"MC OS Server: {self.s.name}"[:60]
+
+        def done(_r):
+            self.tunnel_busy = False
+            self.refresh_share(check_tunnels=True)
+
+        def failed(msg):
+            self.tunnel_busy = False
+            self.tunnel_error = msg
+            self.refresh_share()
+
+        background(lambda p: playit.ensure_tunnel(self.s.port, name, p), done, failed)
+        self.share_bar.show()
+
     def share_step(self):
         if playit.linked():
             playit.start()
             self.refresh_share(check_tunnels=True)
             return
         self.share_busy = True
+        self.tunnel_error = None
         self.share_go.setEnabled(False)
+        self.share_bar.show()
         self.share_steps.setText("Getting playit.gg ready…")
 
         def work(progress):
@@ -862,24 +899,36 @@ class ServerPage(QWidget):
             code, url = playit.claim_start()
             progress("@@" + url)
             playit.claim_finish(code)
+            progress("@@done")
+            return playit.ensure_tunnel(self.s.port, f"MC OS Server: {self.s.name}"[:60],
+                                        progress)
 
         def prog(text):
-            if text.startswith("@@"):
+            if text == "@@done":
+                if self.signin_window:
+                    self.signin_window.done_ok()
+                    self.signin_window = None
+                self.claim_link.clear()
+            elif text.startswith("@@"):
                 url = text[2:]
-                self.share_steps.setText("Sign in on the playit.gg page that just opened, and "
-                                         "accept this computer. No browser here? Open this "
-                                         "link on your phone:")
+                self.share_steps.setText("Sign in to playit.gg in the window that opened, and "
+                                         "accept this computer. No window? Open this link:")
                 self.claim_link.setText(f'<a href="{url}">{url}</a>')
-                QDesktopServices.openUrl(QUrl(url))
+                self.signin_window = signin.open_signin(self, url)
             else:
                 self.share_steps.setText(text)
 
         def end(msg=None):
             self.share_busy = False
             self.share_go.setEnabled(True)
+            self.share_bar.hide()
+            if self.signin_window:
+                self.signin_window.close()
+                self.signin_window = None
+            if isinstance(msg, str):
+                self.tunnel_error = msg
+                self.tunnel_tried = time.monotonic()
             self.refresh_share(check_tunnels=True)
-            if msg:
-                self.share_steps.setText(msg + "\n\n" + self.share_steps.text())
 
         background(work, lambda _r: end(), end, prog)
 

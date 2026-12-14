@@ -13,6 +13,7 @@ Version: $version-1
 Architecture: all
 Maintainer: MC OS <noreply@github.com>
 Depends: python3, python3-pyqt6, systemd
+Recommends: python3-pyqt6.qtwebengine
 Section: games
 Priority: optional
 Homepage: https://github.com/MCOperatingSystem/MCOS-server

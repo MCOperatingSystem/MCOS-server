@@ -183,6 +183,36 @@ class Playit(unittest.TestCase):
         self.assertEqual(playit.read_secret(), "abc123")
 
 
+class PlayitTunnel(unittest.TestCase):
+    def test_creates_tunnel_then_returns_address(self):
+        calls = []
+        state = {"tunnels": []}
+
+        def fake_api(path, body=None):
+            calls.append((path, body))
+            if path == "/agents/rundata":
+                return {"agent_id": "agent-1", "tunnels": list(state["tunnels"]), "pending": []}
+            if path == "/tunnels/create":
+                state["tunnels"].append({"assigned_domain": "fun-cat.joinmc.link",
+                                         "port": {"from": 4321, "to": 4322},
+                                         "local_port": body["origin"]["data"]["local_port"],
+                                         "tunnel_type": "minecraft-java", "custom_domain": None})
+                return {"id": "t1"}
+            raise AssertionError(path)
+
+        real_api, real_sleep = playit.api, playit.time.sleep
+        playit.api, playit.time.sleep = fake_api, lambda _s: None
+        try:
+            addr = playit.ensure_tunnel(25566, "MC OS Server: Test")
+        finally:
+            playit.api, playit.time.sleep = real_api, real_sleep
+        self.assertEqual(addr, ("fun-cat.joinmc.link", "fun-cat.joinmc.link:4321"))
+        create = [b for p, b in calls if p == "/tunnels/create"][0]
+        self.assertEqual(create["tunnel_type"], "minecraft-java")
+        self.assertEqual(create["origin"], {"type": "agent", "data": {
+            "agent_id": "agent-1", "local_ip": "127.0.0.1", "local_port": 25566}})
+
+
 class Dns(unittest.TestCase):
     def test_srv_for_playit_port(self):
         full, recs = dns.records("Example.com", "play", "abc.gl.at.ply.gg:12345")

@@ -19,8 +19,9 @@ default. More settings are in ☰ → Advanced mode.
 - **Console** with the server's log and commands.
 - **Processor and memory use**, players online.
 - **Play with friends over the internet** with [playit.gg](https://playit.gg) (free, no
-  router settings), on by default for new servers: sign in on playit.gg's page, add a
-  Minecraft Java tunnel, and the address shows up in the app. **Use my own address**
+  router settings), on by default for new servers: you only sign in to playit.gg in a
+  window of the app; MC OS Server links the computer, makes the Minecraft Java tunnel for
+  each server through playit.gg's API, and shows the address. **Use my own address**
   shows the DNS records to add in Cloudflare for your own domain (e.g. play.example.com:
   an SRV record to the playit.gg address and port).
 
@@ -54,7 +55,8 @@ mcos-server --backup ID     an automatic backup of server ID
 
 Every merge to `main` builds a `.rpm` (MC OS, Fedora), `.deb` (Debian, Ubuntu) and Arch
 `.pkg.tar.zst` and publishes them as a new release (`.github/workflows/build.yml`); the
-MCOS Store installs it from there. Needs Python 3 and PyQt6.
+MCOS Store installs it from there. Needs Python 3, PyQt6 and PyQt6-WebEngine (for the
+playit.gg sign-in window; without it the sign-in page opens in the web browser).
 
 The app's icon is the theme's `network-server` icon until it has its own.
 

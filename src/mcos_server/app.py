@@ -4,7 +4,7 @@
 import os
 import sys
 
-from PyQt6.QtCore import QTimer, QUrl
+from PyQt6.QtCore import Qt, QTimer, QUrl
 from PyQt6.QtGui import QAction, QDesktopServices, QIcon
 from PyQt6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QFormLayout,
                              QHBoxLayout, QLineEdit, QMainWindow, QMenu, QProgressBar,
@@ -12,6 +12,7 @@ from PyQt6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, Q
                              QVBoxLayout, QWidget)
 
 from . import loaders, paths, servers
+from . import signin  # Qt WebEngine must be loaded before the QApplication is made
 from .ui_common import (STYLE, background, button, card, load_settings, note, save_settings,
                         set_status, tell, title)
 
@@ -388,6 +389,8 @@ class Window(QMainWindow):
 
 
 def main(fullscreen=False):
+    if signin.available():
+        QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
     app = QApplication(sys.argv)
     app.setApplicationName("MC OS Server")
     app.setDesktopFileName("mcos-server")
