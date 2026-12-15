@@ -162,7 +162,7 @@ class CreatePage(QWidget):
                          ("Amplified", "minecraft:amplified")):
             self.world_type.addItem(label, v)
         self.memory = QSpinBox()
-        self.memory.setRange(1, max(2, servers.total_memory_mb() // 1024))
+        self.memory.setRange(1, servers.max_memory_gb())
         self.memory.setSuffix(" GB")
         self.memory.setValue(servers.default_memory_mb() // 1024)
         adv.addRow("World seed", self.seed)
@@ -220,6 +220,8 @@ class CreatePage(QWidget):
         def done(found):
             if self.loading is not token:
                 return
+            if self.status.text().endswith("Trying again by itself in a few seconds…"):
+                self.status.setText("")
             self.version.clear()
             for v in found:
                 self.version.addItem(v)
@@ -231,7 +233,10 @@ class CreatePage(QWidget):
             if self.loading is token:
                 self.version.clear()
                 self.version.addItem("Couldn't load versions")
-                self.status.setText(msg)
+                self.status.setText(msg + " Trying again by itself in a few seconds…")
+                # no dead end: keep trying while this page is open (e.g. Wi-Fi coming back)
+                QTimer.singleShot(8000, lambda: self.loading is token and self.isVisible()
+                                  and self.load_versions())
 
         background(lambda _p: loaders.versions(kind, snaps), done, failed)
 

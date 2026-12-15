@@ -46,6 +46,13 @@ def total_memory_mb():
     return 8192
 
 
+def max_memory_gb():
+    """The most a server may be given: the computer keeps at least 2 GB (and a quarter)
+    for itself and Minecraft, so a too-big number can't freeze the whole computer."""
+    total = total_memory_mb() // 1024
+    return max(2, min(total - 2, total * 3 // 4))
+
+
 def default_memory_mb():
     """Half the computer's memory, between 2 and 6 GB, in whole GB."""
     gb = max(2, min(6, total_memory_mb() // 1024 // 2))

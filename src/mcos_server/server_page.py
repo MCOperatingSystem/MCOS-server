@@ -15,7 +15,7 @@ from PyQt6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QF
                              QSpinBox, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout,
                              QWidget)
 
-from . import backups, cloudflare, dns, loaders, modrinth, players, playit, servers, signin
+from . import backups, cloudflare, diagnose, dns, loaders, modrinth, players, playit, servers, signin
 from .ui_common import (ask, background, button, card, local_address, note, set_status,
                         size_text, tell, title)
 
@@ -398,6 +398,9 @@ class ServerPage(QWidget):
         self.crash_box = card()
         cl = QVBoxLayout(self.crash_box)
         cl.addWidget(title("The server stopped because of a problem", 12))
+        self.crash_hint = note("", muted=False)
+        self.crash_hint.setWordWrap(True)
+        cl.addWidget(self.crash_hint)
         self.crash_text = QPlainTextEdit()
         self.crash_text.setReadOnly(True)
         self.crash_text.setMaximumHeight(160)
@@ -453,7 +456,11 @@ class ServerPage(QWidget):
         crashed = self.state == "crashed"
         self.crash_box.setVisible(crashed)
         if crashed:
-            self.crash_text.setPlainText(s.last_error() or "No details.")
+            log = s.last_error()
+            self.crash_text.setPlainText(log or "No details.")
+            hint = diagnose.crash_hint(log)
+            self.crash_hint.setText(f"<b>What to do:</b> {hint}" if hint else "")
+            self.crash_hint.setVisible(bool(hint))
         self.usage_disk.setText(f"Uses {size_text(s.disk_mb())} of disk space")
         self.refresh_net_address()
 
@@ -1169,7 +1176,7 @@ class ServerPage(QWidget):
         al.setContentsMargins(0, 0, 0, 0)
         aform = QFormLayout()
         self.f_mem = QSpinBox()
-        self.f_mem.setRange(1, max(2, servers.total_memory_mb() // 1024))
+        self.f_mem.setRange(1, servers.max_memory_gb())
         self.f_mem.setSuffix(" GB")
         self.f_port = QSpinBox()
         self.f_port.setRange(1024, 65535)

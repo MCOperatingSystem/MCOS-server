@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 TMP = tempfile.mkdtemp()
 os.environ["MCOS_SERVER_HOME"] = TMP
 
-from mcos_server import backups, cloudflare, dns, loaders, players, playit, props, rcon, servers  # noqa: E402
+from mcos_server import backups, cloudflare, diagnose, dns, loaders, players, playit, props, rcon, servers  # noqa: E402
 
 
 def make_server(sid="test", **cfg):
@@ -326,6 +326,29 @@ class Dns(unittest.TestCase):
             dns.records("not a domain", "play", "abc.gl.at.ply.gg:1")
         with self.assertRaises(ValueError):
             dns.records("example.com", "play", "abc.gl.at.ply.gg:99999")
+
+
+class CrashHints(unittest.TestCase):
+    def test_known_problems(self):
+        cases = {
+            "[Server thread/WARN]: **** FAILED TO BIND TO PORT!": "port",
+            "java.lang.OutOfMemoryError: Java heap space": "memory",
+            "UnsupportedClassVersionError: net/minecraft/server/Main has been compiled by a more recent version": "Java",
+            "Incompatible mods found!": "mods",
+            "You need to agree to the EULA in order to run the server.": "EULA",
+            "java.io.IOException: No space left on device": "disk is full",
+            "net.minecraft.util.SessionLock: session.lock: already locked": "already open",
+        }
+        for log, words in cases.items():
+            self.assertIn(words, diagnose.crash_hint(log) or "", log)
+        self.assertIsNone(diagnose.crash_hint("Stopping server"))
+        self.assertIsNone(diagnose.crash_hint(None))
+
+    def test_memory_cap(self):
+        from unittest import mock
+        for total_gb, most in ((4, 2), (8, 6), (16, 12), (32, 24), (2, 2)):
+            with mock.patch.object(servers, "total_memory_mb", return_value=total_gb * 1024):
+                self.assertEqual(servers.max_memory_gb(), most, total_gb)
 
 
 if __name__ == "__main__":
