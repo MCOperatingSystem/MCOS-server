@@ -95,12 +95,14 @@ def install(s, project_id, title=None, progress=lambda text: None, _seen=None):
 
 
 def remove(s, project_id):
+    """Also removes MC OS mods (ids "mcos:OWNER/REPO"), which can have several files."""
     have = installed(s).pop(project_id, None)
     if have:
-        try:
-            os.remove(os.path.join(folder(s), have["file"]))
-        except OSError:
-            pass
+        for f in have.get("files") or [have["file"]]:
+            try:
+                os.remove(os.path.join(folder(s), f))
+            except OSError:
+                pass
         s.save()
 
 
@@ -108,6 +110,8 @@ def updates(s):
     """{project_id: newer version} for the installed ones that have one."""
     out = {}
     for pid, have in list(installed(s).items()):
+        if have.get("source") == "mcos":
+            continue  # see mcos_mods.update_all
         try:
             v = best_version(s, pid)
         except net.NetError:
@@ -125,8 +129,8 @@ def update_all(s, progress=lambda text: None):
 
 
 def other_files(s):
-    """Jar files in the mods/plugins folder that weren't installed from Modrinth here."""
-    known = {a.get("file") for a in installed(s).values()}
+    """Jar files in the mods/plugins folder that weren't installed from Modrinth or MC OS here."""
+    known = {f for a in installed(s).values() for f in (a.get("files") or [a.get("file")])}
     try:
         return sorted(f for f in os.listdir(folder(s)) if f.endswith(".jar") and f not in known)
     except OSError:
