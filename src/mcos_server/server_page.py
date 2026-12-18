@@ -236,7 +236,11 @@ class CustomAddressDialog(QDialog):
             self.cf_status.setText(msg)
 
         old = self.s.cfg.get("custom", {}).get("cloudflare")
-        background(lambda _p: cloudflare.set_up(name, zid, sub, target, old), done, failed)
+        # records other servers on this PC still use stay
+        keep = [r.get("id") for o in servers.all_servers() if o.id != self.s.id
+                for r in ((o.cfg.get("custom") or {}).get("cloudflare") or {}).get("records", [])]
+        background(lambda _p: cloudflare.set_up(name, zid, sub, target, old, keep),
+                   done, failed)
 
     # --- by hand ---
     def update_records(self):
