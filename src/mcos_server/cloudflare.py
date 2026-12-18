@@ -113,10 +113,13 @@ def zones():
         page += 1
 
 
-def set_up(zone_name, zone_id, sub, target, old=None):
+def set_up(zone_name, zone_id, sub, target, old=None, keep_ids=()):
     """Adds (or updates) the records that send SUB.ZONE to the playit.gg address.
     Returns (the address players type, what to keep so they can be removed again).
-    `old` is what an earlier set_up returned: its records that aren't used now go."""
+    `old` is what an earlier set_up returned: its records that aren't used now go.
+    Every other Minecraft SRV record (_minecraft._tcp...) on the domain goes too, so
+    old addresses don't keep pointing at dead tunnels, except the ids in `keep_ids`
+    (records other servers on this PC still use)."""
     full, records = dns.api_records(zone_name, sub, target)
     made = []
     for rec in records:
@@ -144,7 +147,26 @@ def set_up(zone_name, zone_id, sub, target, old=None):
                 remove({"zone_id": old.get("zone_id"), "records": stale})
             except CloudflareError:
                 pass  # the new address works; an old record left over does no harm
+    keep = {r["id"] for r in made} | set(keep_ids)
+    try:
+        remove({"zone_id": zone_id, "records": [
+            r for r in old_srv_records(zone_id) if r["id"] not in keep]})
+    except CloudflareError:
+        pass  # the new address works; an old record left over does no harm
     return full, kept
+
+
+def old_srv_records(zone_id):
+    """All Minecraft SRV records on a domain: [{"id", "name"}]."""
+    out = []
+    page = 1
+    while True:
+        found = api(f"/zones/{zone_id}/dns_records?type=SRV&per_page=100&page={page}") or []
+        out += [{"id": r["id"], "name": r.get("name", "")} for r in found
+                if r.get("name", "").startswith("_minecraft._tcp")]
+        if len(found) < 100:
+            return out
+        page += 1
 
 
 def remove(kept):

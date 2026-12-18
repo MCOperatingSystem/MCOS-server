@@ -265,6 +265,33 @@ class Cloudflare(unittest.TestCase):
         self.assertEqual(kept2, {"zone_id": "z1", "records": [
             {"id": "old", "type": "SRV", "name": "_minecraft._tcp.play.example.com"}]})
 
+    def test_set_up_deletes_other_minecraft_srv_records(self):
+        zone = [{"id": "a", "type": "SRV", "name": "_minecraft._tcp.test.example.com"},
+                {"id": "b", "type": "SRV", "name": "_minecraft._tcp.server.example.com"},
+                {"id": "c", "type": "SRV", "name": "_sip._tcp.example.com"},
+                {"id": "mine", "type": "SRV", "name": "_minecraft._tcp.play.example.com"}]
+        deleted = []
+
+        def fake(path, method="GET", body=None, token=None):
+            if method == "DELETE":
+                deleted.append(path.rsplit("/", 1)[1])
+                return {}
+            if method == "GET":
+                if "type=SRV&per_page" in path:
+                    return zone
+                return [zone[3]] if "play" in path else []
+            return {"id": "mine"}
+
+        real = cloudflare.api
+        cloudflare.api = fake
+        try:
+            cloudflare.set_up("example.com", "z1", "play", "abc.gl.at.ply.gg:12345",
+                              keep_ids=["b"])
+        finally:
+            cloudflare.api = real
+        # the new record, another server's record and non-Minecraft records stay
+        self.assertEqual(deleted, ["a"])
+
     def test_remove_for_old_servers_only_takes_matching_records(self):
         calls = []
         found = [
