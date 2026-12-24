@@ -1,19 +1,22 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Tests that need no internet and no running server."""
 
+import json
 import os
 import socket
 import struct
 import sys
 import tempfile
 import threading
+import time
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 TMP = tempfile.mkdtemp()
 os.environ["MCOS_SERVER_HOME"] = TMP
 
-from mcos_server import backups, cloudflare, diagnose, dns, loaders, players, playit, props, rcon, servers  # noqa: E402
+from mcos_server import (backups, cloudflare, diagnose, dns, loaders, mcos_mods, modrinth,  # noqa: E402
+                         net, players, playit, props, rcon, servers)
 
 
 def make_server(sid="test", **cfg):
@@ -22,6 +25,94 @@ def make_server(sid="test", **cfg):
              "java": 21, "launch": ["-jar", "server.jar", "nogui"], **cfg}
     s.save()
     return s
+
+
+class McosMods(unittest.TestCase):
+    REPO = {"full_name": "MCOperatingSystem/FlashClips", "name": "FlashClips", "description": "Clips"}
+
+    @staticmethod
+    def release(*names):
+        return {"tag_name": "v1.3.0", "assets": [
+            {"name": n, "browser_download_url": "https://github.com/dl/" + n} for n in names]}
+
+    def mod(self, side, mc="26.3", loader="fabric", requires=()):
+        builds = {"side": side, "builds": [{"minecraft": mc, "loader": loader, "files": [
+            {"name": "clips-1.3.0+26.3-fabric.jar", "sha512": "x"}, {"name": "gone.jar"}],
+            "modrinth_requires": list(requires)}]}
+        return mcos_mods.from_release(self.REPO, self.release("clips-1.3.0+26.3-fabric.jar"), builds)
+
+    def test_tells_mods_from_apps(self):
+        self.assertTrue(mcos_mods.is_mod(self.release("a-1.0+26.3-fabric.jar"), []))
+        self.assertFalse(mcos_mods.is_mod(self.release("app.rpm", "helper.jar"), []))
+        self.assertFalse(mcos_mods.is_mod(self.release("app-1-x86_64.pkg.tar.zst", "a.jar"), []))
+        self.assertTrue(mcos_mods.is_mod(self.release("readme.txt"), ["minecraft-mod"]))
+
+    def test_reads_builds_json(self):
+        m = self.mod("Both")
+        self.assertEqual(m["side"], "both")
+        self.assertEqual([f["name"] for f in m["builds"][0]["files"]], ["clips-1.3.0+26.3-fabric.jar"])
+        self.assertIsNone(mcos_mods.from_release(self.REPO, self.release(), {"builds": []}))
+
+    def test_list_from_the_store_index(self):
+        def item(name, tag):
+            return {"full_name": "MCOperatingSystem/" + name, "name": name, "description": None,
+                    "builds_tag": tag, "release": self.release("a.jar"),
+                    "builds_json": {"side": "server", "builds": [
+                        {"minecraft": "26.3", "loader": "fabric", "files": [{"name": "a.jar"}]}]}}
+        old = net.get_json, mcos_mods.fetch_from_github
+        mcos_mods.fetch_from_github = lambda: ["from GitHub"]
+        try:
+            net.get_json = lambda url, **_kw: {"mods": [item("no-log-off", "v1.3.0"), item("old", "v1")]}
+            self.assertEqual([m["name"] for m in mcos_mods.fetch()], ["no-log-off"])
+
+            def offline(url, **_kw):
+                raise net.NetError("no")
+            for bad in (offline, lambda url, **_kw: {}, lambda url, **_kw: []):
+                net.get_json = bad
+                self.assertEqual(mcos_mods.fetch(), ["from GitHub"])
+        finally:
+            net.get_json, mcos_mods.fetch_from_github = old
+
+    def test_only_server_mods_on_the_right_server(self):
+        both, client, unknown = self.mod("both"), self.mod("client"), self.mod(None)
+        other = self.mod("server", mc="1.21.11")
+        with open(mcos_mods.cache_file(), "w") as f:
+            json.dump({"at": time.time(), "mods": [both, client, unknown, other]}, f)
+        fabric = make_server("mods-fabric", kind="fabric", version="26.3")
+        self.assertEqual(mcos_mods.search(fabric, ""), [both])
+        self.assertEqual(mcos_mods.search(fabric, "nothing like it"), [])
+        self.assertEqual(mcos_mods.search(make_server("mods-quilt", kind="quilt", version="26.3"), "clip"),
+                         [both])
+        self.assertEqual(mcos_mods.search(make_server("mods-paper", kind="paper", version="26.3"), ""), [])
+        self.assertEqual(mcos_mods.search(make_server("mods-neo", kind="neoforge", version="26.3"), ""), [])
+
+    def test_install_update_remove(self):
+        s = make_server("mods-install", kind="fabric", version="26.3")
+        got = []
+
+        def download(url, path, sha512=None, **_kw):
+            got.append((url, sha512))
+            open(path, "w").close()
+        installs = []
+        old = net.download, modrinth.install
+        net.download = download
+        modrinth.install = lambda s, pid, title, progress, _seen=None: installs.append(pid) or ["Fabric API"]
+        try:
+            m = self.mod("both", requires=["P7dR8mSH"])
+            self.assertEqual(mcos_mods.install(s, m), ["FlashClips", "Fabric API"])
+            self.assertEqual(got, [("https://github.com/dl/clips-1.3.0+26.3-fabric.jar", "x")])
+            self.assertEqual(installs, ["P7dR8mSH"])
+            self.assertIn("MCOperatingSystem/FlashClips", mcos_mods.installed(s))
+            self.assertEqual(modrinth.other_files(s), [])
+            self.assertEqual(modrinth.updates(s), {})  # never asks Modrinth about MC OS mods
+            got.clear()
+            self.assertEqual(mcos_mods.install(s, m), ["Fabric API"])  # same version: no download
+            self.assertEqual(got, [])
+        finally:
+            net.download, modrinth.install = old
+        modrinth.remove(s, "mcos:MCOperatingSystem/FlashClips")
+        self.assertFalse(os.path.exists(s.path("mods", "clips-1.3.0+26.3-fabric.jar")))
+        self.assertEqual(mcos_mods.installed(s), {})
 
 
 class Props(unittest.TestCase):

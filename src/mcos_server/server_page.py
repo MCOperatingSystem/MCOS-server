@@ -15,7 +15,8 @@ from PyQt6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QF
                              QSpinBox, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout,
                              QWidget)
 
-from . import backups, cloudflare, diagnose, dns, loaders, modrinth, players, playit, servers, signin
+from . import (backups, cloudflare, diagnose, dns, loaders, mcos_mods, modrinth, net, players,
+               playit, servers, signin)
 from .ui_common import (ask, background, button, card, local_address, note, set_status,
                         size_text, tell, title)
 
@@ -714,10 +715,11 @@ class ServerPage(QWidget):
             self.add_jar_btn = None
             return w
         self.word = word
-        lay.addWidget(note(f"{word.capitalize()} from Modrinth that work with "
-                           f"{loaders.kind_name(self.s.kind)} {self.s.mc}. "
-                           + ("Players need the same mods in their game to join."
-                              if word == "mods" else "Players don't need anything extra.")))
+        lay.addWidget(note(f"{word.capitalize()} from " + ("MC OS and " if word == "mods" else "")
+                           + f"Modrinth that work on a {loaders.kind_name(self.s.kind)} {self.s.mc} "
+                           "server. "
+                           + ("Players may need the same mods in their game to join, except for "
+                              "the ones marked server only." if word == "mods" else "Players don't need anything extra.")))
         cols = QHBoxLayout()
         left = QVBoxLayout()
         left.addWidget(title(f"Installed {word}", 12))
@@ -736,7 +738,8 @@ class ServerPage(QWidget):
         right.addWidget(title(f"Find {word}", 12))
         srow = QHBoxLayout()
         self.search_box = QLineEdit()
-        self.search_box.setPlaceholderText("Search Modrinth, e.g. " +
+        self.search_box.setPlaceholderText(("Search MC OS mods and Modrinth, e.g. " if word == "mods"
+                                            else "Search Modrinth, e.g. ") +
                                            ("Lithium" if word == "mods" else "EssentialsX"))
         self.search_box.returnPressed.connect(self.search)
         srow.addWidget(self.search_box)
@@ -761,7 +764,8 @@ class ServerPage(QWidget):
         self.s.reload()
         self.addon_list.clear()
         for pid, a in sorted(modrinth.installed(self.s).items(), key=lambda x: x[1]["title"]):
-            item = QListWidgetItem(f"{a['title']}  ({a.get('version', '')})")
+            mark = "  · MC OS mod" if a.get("source") == "mcos" else ""
+            item = QListWidgetItem(f"{a['title']}  ({a.get('version', '')}){mark}")
             item.setData(Qt.ItemDataRole.UserRole, ("modrinth", pid))
             self.addon_list.addItem(item)
         for f in modrinth.other_files(self.s):
@@ -793,27 +797,54 @@ class ServerPage(QWidget):
         self.results.clear()
         self.results.addItem("Searching…")
 
-        def show(hits):
+        def find(_p):
+            try:  # MC OS's own mods first; Modrinth still works when GitHub doesn't answer
+                ours = mcos_mods.search(self.s, q)
+                problem = None
+            except net.NetError as e:
+                ours, problem = [], str(e)
+            try:
+                hits = modrinth.search(self.s, q)
+            except net.NetError as e:
+                if not ours:
+                    raise
+                hits, problem = [], str(e)
+            return ours, hits, problem
+
+        def show(found):
+            ours, hits, problem = found
             self.results.clear()
+            if problem:
+                self.results.addItem(problem)
+            elif not ours and not q and self.word == "mods":
+                self.results.addItem(f"There are no MC OS mods for {loaders.kind_name(self.s.kind)} "
+                                     f"{self.s.mc} servers yet.")
+            for m in ours:
+                only = "  ·  server only" if m["side"] == "server" else ""
+                item = QListWidgetItem(f"{m['name']}  ·  MC OS mod{only}\n{m['description']}")
+                item.setData(Qt.ItemDataRole.UserRole, ("mcos", m, m["name"]))
+                self.results.addItem(item)
             for h in hits:
                 dl = h.get("downloads", 0)
                 dl = f"{dl / 1e6:.1f}M" if dl >= 1e6 else f"{dl // 1000}k" if dl >= 1000 else dl
                 item = QListWidgetItem(f"{h['title']}  ·  {dl} downloads\n{h.get('description', '')}")
-                item.setData(Qt.ItemDataRole.UserRole, (h["project_id"], h["title"]))
+                item.setData(Qt.ItemDataRole.UserRole, ("modrinth", h["project_id"], h["title"]))
                 self.results.addItem(item)
-            if not hits:
+            if not ours and not hits and not problem:
                 self.results.addItem("Nothing found for this version.")
 
-        background(lambda _p: modrinth.search(self.s, q), show,
-                   lambda m: (self.results.clear(), self.results.addItem(m)))
+        background(find, show, lambda m: (self.results.clear(), self.results.addItem(m)))
 
     def install_addon(self):
         item = self.results.currentItem()
         data = item.data(Qt.ItemDataRole.UserRole) if item else None
         if not data:
             return
-        pid, name = data
-        self.addon_job(lambda p: modrinth.install(self.s, pid, name, p), f"Installing {name}…")
+        source, ref, name = data
+        if source == "mcos":
+            self.addon_job(lambda p: mcos_mods.install(self.s, ref, p), f"Installing {name}…")
+        else:
+            self.addon_job(lambda p: modrinth.install(self.s, ref, name, p), f"Installing {name}…")
 
     def remove_addon(self):
         item = self.addon_list.currentItem()
@@ -832,7 +863,8 @@ class ServerPage(QWidget):
                                                 if self.state == "running" else ""))
 
     def update_addons(self):
-        self.addon_job(lambda p: modrinth.update_all(self.s, p) or ["nothing (all up to date)"],
+        self.addon_job(lambda p: (mcos_mods.update_all(self.s, p) + modrinth.update_all(self.s, p))
+                       or ["nothing (all up to date)"],
                        "Looking for updates…")
 
     def add_jar(self):
