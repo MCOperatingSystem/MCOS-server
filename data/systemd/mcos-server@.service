@@ -9,7 +9,8 @@ StartLimitBurst=3
 ExecStart=/usr/bin/mcos-server --run %i
 # Minecraft saves the world when it gets SIGINT
 KillSignal=SIGINT
-TimeoutStopSec=120
+# a mod may hold the stop back for a minute (Don't Break My Redstone), and big worlds save slowly
+TimeoutStopSec=300
 # comes back by itself after a crash (at most 3 times in 10 minutes)
 Restart=on-failure
 RestartSec=10
