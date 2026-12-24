@@ -26,9 +26,9 @@ from . import loaders, modrinth, net, paths
 ORG = "MCOperatingSystem"
 API = "https://api.github.com"
 PREFIX = "mcos:"
-# GitHub lets an app without sign-in ask 60 times an hour, and one look costs about two
-# requests per repository, so the list is kept on disk for a while
-CACHE_SECONDS = 60 * 60
+# The MCOS Store's ready-made list, which also holds every mod's newest release and builds.json
+INDEX = "https://raw.githubusercontent.com/Kinggregv2/MCOS-store/index/index.json"
+CACHE_SECONDS = 10 * 60
 GH = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
 PACKAGE = re.compile(r"\.(rpm|deb)$|\.pkg\.tar\.(zst|xz|gz)$")
 
@@ -75,8 +75,34 @@ def from_release(repo, release, builds_json):
             "side": ((builds_json or {}).get("side") or "").lower() or None, "builds": builds}
 
 
+def from_index(index):
+    """The mods in the store's list."""
+    mods = []
+    for item in index["mods"]:
+        release = item.get("release") or {}
+        if item.get("builds_tag") != release.get("tag_name"):
+            continue  # its builds.json is from another release than its files
+        mod = from_release({"full_name": item["full_name"], "name": item["name"],
+                            "description": item.get("description")}, release, item.get("builds_json"))
+        if mod:
+            mods.append(mod)
+    return sorted(mods, key=lambda m: m["name"].lower())
+
+
 def fetch():
-    """Asks GitHub for every MC OS mod. Takes a few seconds."""
+    """Every MC OS mod, from the store's list, or from GitHub itself if that can't be used."""
+    try:
+        mods = from_index(net.get_json(INDEX))
+        if mods:
+            return mods
+    except (net.NetError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+    return fetch_from_github()
+
+
+def fetch_from_github():
+    """Asks GitHub about each repository. Slow, and GitHub only lets an app without sign-in
+    ask 60 times an hour, which one or two looks use up."""
     repos = []
     for page in range(1, 11):
         got = net.get_json(f"{API}/orgs/{ORG}/repos?per_page=100&page={page}", headers=GH)

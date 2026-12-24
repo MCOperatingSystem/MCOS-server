@@ -53,6 +53,26 @@ class McosMods(unittest.TestCase):
         self.assertEqual([f["name"] for f in m["builds"][0]["files"]], ["clips-1.3.0+26.3-fabric.jar"])
         self.assertIsNone(mcos_mods.from_release(self.REPO, self.release(), {"builds": []}))
 
+    def test_list_from_the_store_index(self):
+        def item(name, tag):
+            return {"full_name": "MCOperatingSystem/" + name, "name": name, "description": None,
+                    "builds_tag": tag, "release": self.release("a.jar"),
+                    "builds_json": {"side": "server", "builds": [
+                        {"minecraft": "26.3", "loader": "fabric", "files": [{"name": "a.jar"}]}]}}
+        old = net.get_json, mcos_mods.fetch_from_github
+        mcos_mods.fetch_from_github = lambda: ["from GitHub"]
+        try:
+            net.get_json = lambda url, **_kw: {"mods": [item("no-log-off", "v1.3.0"), item("old", "v1")]}
+            self.assertEqual([m["name"] for m in mcos_mods.fetch()], ["no-log-off"])
+
+            def offline(url, **_kw):
+                raise net.NetError("no")
+            for bad in (offline, lambda url, **_kw: {}, lambda url, **_kw: []):
+                net.get_json = bad
+                self.assertEqual(mcos_mods.fetch(), ["from GitHub"])
+        finally:
+            net.get_json, mcos_mods.fetch_from_github = old
+
     def test_only_server_mods_on_the_right_server(self):
         both, client, unknown = self.mod("both"), self.mod("client"), self.mod(None)
         other = self.mod("server", mc="1.21.11")

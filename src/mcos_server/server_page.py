@@ -718,8 +718,8 @@ class ServerPage(QWidget):
         lay.addWidget(note(f"{word.capitalize()} from " + ("MC OS and " if word == "mods" else "")
                            + f"Modrinth that work on a {loaders.kind_name(self.s.kind)} {self.s.mc} "
                            "server. "
-                           + ("Players need the same mods in their game to join."
-                              if word == "mods" else "Players don't need anything extra.")))
+                           + ("Players may need the same mods in their game to join, except for "
+                              "the ones marked server only." if word == "mods" else "Players don't need anything extra.")))
         cols = QHBoxLayout()
         left = QVBoxLayout()
         left.addWidget(title(f"Installed {word}", 12))
@@ -738,7 +738,8 @@ class ServerPage(QWidget):
         right.addWidget(title(f"Find {word}", 12))
         srow = QHBoxLayout()
         self.search_box = QLineEdit()
-        self.search_box.setPlaceholderText("Search, e.g. " +
+        self.search_box.setPlaceholderText(("Search MC OS mods and Modrinth, e.g. " if word == "mods"
+                                            else "Search Modrinth, e.g. ") +
                                            ("Lithium" if word == "mods" else "EssentialsX"))
         self.search_box.returnPressed.connect(self.search)
         srow.addWidget(self.search_box)
@@ -799,15 +800,28 @@ class ServerPage(QWidget):
         def find(_p):
             try:  # MC OS's own mods first; Modrinth still works when GitHub doesn't answer
                 ours = mcos_mods.search(self.s, q)
-            except net.NetError:
-                ours = []
-            return ours, modrinth.search(self.s, q)
+                problem = None
+            except net.NetError as e:
+                ours, problem = [], str(e)
+            try:
+                hits = modrinth.search(self.s, q)
+            except net.NetError as e:
+                if not ours:
+                    raise
+                hits, problem = [], str(e)
+            return ours, hits, problem
 
         def show(found):
-            ours, hits = found
+            ours, hits, problem = found
             self.results.clear()
+            if problem:
+                self.results.addItem(problem)
+            elif not ours and not q and self.word == "mods":
+                self.results.addItem(f"There are no MC OS mods for {loaders.kind_name(self.s.kind)} "
+                                     f"{self.s.mc} servers yet.")
             for m in ours:
-                item = QListWidgetItem(f"{m['name']}  ·  MC OS mod\n{m['description']}")
+                only = "  ·  server only" if m["side"] == "server" else ""
+                item = QListWidgetItem(f"{m['name']}  ·  MC OS mod{only}\n{m['description']}")
                 item.setData(Qt.ItemDataRole.UserRole, ("mcos", m, m["name"]))
                 self.results.addItem(item)
             for h in hits:
@@ -816,7 +830,7 @@ class ServerPage(QWidget):
                 item = QListWidgetItem(f"{h['title']}  ·  {dl} downloads\n{h.get('description', '')}")
                 item.setData(Qt.ItemDataRole.UserRole, ("modrinth", h["project_id"], h["title"]))
                 self.results.addItem(item)
-            if not ours and not hits:
+            if not ours and not hits and not problem:
                 self.results.addItem("Nothing found for this version.")
 
         background(find, show, lambda m: (self.results.clear(), self.results.addItem(m)))
