@@ -13,6 +13,7 @@ from PyQt6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, Q
 
 from . import cloudflare, loaders, paths, playit, servers
 from . import signin  # Qt WebEngine must be loaded before the QApplication is made
+from .dark_mode import apply_color_scheme
 from .ui_common import (STYLE, ask, background, button, card, load_settings, note,
                         save_settings, set_status, tell, title)
 
@@ -439,6 +440,7 @@ def main(fullscreen=False):
     if signin.available():
         QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
     app = QApplication(sys.argv)
+    apply_color_scheme(app)
     app.setApplicationName("MC OS Server")
     app.setDesktopFileName("mcos-server")
     app.setStyleSheet(STYLE)
