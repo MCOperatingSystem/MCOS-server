@@ -1,0 +1,12 @@
+# Lets MC OS Server on your phone run this computer's servers ("Use from your phone").
+[Unit]
+Description=MC OS Server for your phone
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/mcos-server --phone
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target

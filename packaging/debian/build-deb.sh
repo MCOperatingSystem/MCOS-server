@@ -12,7 +12,7 @@ Package: mcos-server
 Version: $version-1
 Architecture: all
 Maintainer: MC OS <noreply@github.com>
-Depends: python3, python3-pyqt6, systemd
+Depends: python3, python3-pyqt6, systemd, openssl
 Recommends: python3-pyqt6.qtwebengine
 Section: games
 Priority: optional

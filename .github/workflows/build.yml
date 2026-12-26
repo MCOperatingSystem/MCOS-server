@@ -53,7 +53,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Tools
-        run: dnf -y install rpm-build rpmdevtools desktop-file-utils systemd-rpm-macros python3 python3-pyqt6 python3-pyqt6-webengine mesa-libEGL libxkbcommon
+        run: dnf -y install rpm-build rpmdevtools desktop-file-utils systemd-rpm-macros python3 python3-pyqt6 python3-pyqt6-webengine mesa-libEGL libxkbcommon openssl
       - name: Test
         run: |
           bash -n packaging/install.sh packaging/debian/build-deb.sh packaging/mcos-build.sh
@@ -117,9 +117,48 @@ jobs:
           name: mcos-server-deb
           path: out/*.deb
 
+  # The phone app (phone/), made with the kit all MCOS phone apps share
+  android:
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Kinggregv2/MCOS-store/phone-kit@main
+        with:
+          version: ${{ needs.version.outputs.version }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mcos-server-android
+          path: out/*.apk
+
+  android-test:
+    name: Phone app on Android ${{ matrix.api }}
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 35]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: mcos-server-android
+          path: out
+      - uses: Kinggregv2/MCOS-store/phone-kit/test@main
+        with:
+          api: ${{ matrix.api }}
+      - uses: actions/upload-artifact@v4
+        if: always() && github.event_name == 'pull_request'
+        with:
+          name: phone-screens-${{ matrix.api }}
+          path: screens
+          if-no-files-found: ignore
+
   release:
     if: github.event_name == 'push'
-    needs: [version, rpm, arch, deb]
+    needs: [version, rpm, arch, deb, android, android-test]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4

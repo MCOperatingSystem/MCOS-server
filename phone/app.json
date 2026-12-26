@@ -1,0 +1,5 @@
+{
+  "id": "org.mcos.server",
+  "name": "MC OS Server",
+  "apk": "mcos-server"
+}

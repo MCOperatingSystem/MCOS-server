@@ -1,0 +1,40 @@
+.item, .server { display: flex; align-items: center; padding: 0 6px 0 0; }
+.play { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; padding: 14px 0 14px 16px; }
+.nogap .play > * + * { margin-left: 14px; }
+.play .mid { flex: 1; min-width: 0; }
+.state { display: flex; align-items: center; gap: 8px; font-weight: 500; font-size: 15px; padding-top: 4px; }
+.nogap .state > .dot { margin-right: 8px; }
+.state.big { font-size: 20px; font-weight: 600; padding: 0; }
+.dot { width: 10px; height: 10px; border-radius: 5px; background: var(--dim); flex: none; }
+.dot.running { background: var(--main); }
+.dot.starting, .dot.stopping { background: var(--warn); }
+.dot.crashed { background: var(--bad); }
+.side { padding: 0 4px; }
+.float { position: fixed; right: 16px; bottom: calc(20px + var(--bottom)); z-index: 5; }
+.float .button { min-height: 56px; border-radius: 18px; box-shadow: 0 3px 10px rgba(0,0,0,.28); }
+.body.last { padding-bottom: calc(96px + var(--bottom)); }
+.address { display: flex; align-items: center; }
+.address .mid { flex: 1; min-width: 0; }
+.address b { font-size: 17px; overflow-wrap: anywhere; }
+.address .ib { width: 42px; }
+.meter { display: flex; justify-content: space-between; font-size: 14px; }
+.meter + .progress { margin-top: 6px; }
+.meter span + span { color: var(--dim); }
+.heading { display: flex; align-items: flex-end; justify-content: space-between; }
+.kind.on { background: var(--soft); color: var(--on-soft); }
+.kind.on .dim { color: inherit; opacity: .85; }
+.code { text-align: center; font-size: 26px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; }
+ol { margin: 0; padding-left: 22px; }
+li + li { margin-top: 6px; }
+.scroll { position: absolute; top: 0; right: 0; bottom: 0; left: 0; overflow-y: auto; padding: 8px 14px; }
+.log { font-size: 12px; line-height: 1.5; }
+.log .mine { color: var(--main); font-weight: 600; }
+.log .answer { color: var(--dim); }
+.log .wrong { color: var(--bad); }
+.quick { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 10px; }
+.quick .chip { flex: none; }
+.nogap .quick .chip + .chip { margin-left: 8px; }
+.sendline { display: flex; align-items: center; }
+.sendline .input { flex: 1; }
+.sheet .card { background: var(--high); }
+.row .mid .dim { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
