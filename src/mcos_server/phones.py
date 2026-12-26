@@ -15,6 +15,7 @@ import re
 import secrets
 import shutil
 import socket
+import socketserver
 import ssl
 import subprocess
 import sys
@@ -588,6 +589,11 @@ class Answer(BaseHTTPRequestHandler):
 
 class Server(ThreadingHTTPServer):
     daemon_threads = True
+
+    def server_bind(self):
+        # (HTTPServer asks the network for this computer's full name here: on a Mac that can take a minute)
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = "", self.server_address[1]
 
     def handle_error(self, request, client_address):
         pass        # (a phone that went away, or something that isn't our app)

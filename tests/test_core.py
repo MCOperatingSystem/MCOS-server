@@ -411,7 +411,8 @@ class Cloudflare(unittest.TestCase):
     def test_token_file_is_private(self):
         cloudflare.save_token("t" * 40)
         self.assertEqual(cloudflare.read_token(), "t" * 40)
-        self.assertEqual(os.stat(cloudflare.token_file()).st_mode & 0o777, 0o600)
+        if os.name != "nt":     # (Windows keeps other people out of the home folder instead)
+            self.assertEqual(os.stat(cloudflare.token_file()).st_mode & 0o777, 0o600)
         cloudflare.sign_out()
         self.assertIsNone(cloudflare.read_token())
 
