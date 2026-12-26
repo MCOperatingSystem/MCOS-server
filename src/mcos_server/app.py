@@ -3,6 +3,7 @@
 
 import os
 import sys
+import threading
 
 from PyQt6.QtCore import Qt, QTimer, QUrl
 from PyQt6.QtGui import QAction, QDesktopServices, QIcon
@@ -11,7 +12,7 @@ from PyQt6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, Q
                              QRadioButton, QScrollArea, QSpinBox, QStackedWidget, QToolButton,
                              QVBoxLayout, QWidget)
 
-from . import cloudflare, loaders, paths, phones, playit, servers
+from . import cloudflare, loaders, paths, phones, playit, servers, services
 from . import signin  # Qt WebEngine must be loaded before the QApplication is made
 from .dark_mode import apply_color_scheme
 from .ui_common import (STYLE, ask, background, button, card, load_settings, note,
@@ -526,6 +527,8 @@ def main(fullscreen=False):
     app.setApplicationName("MC OS Server")
     app.setDesktopFileName("mcos-server")
     app.setStyleSheet(STYLE)
+    if services.NEEDED:
+        threading.Thread(target=services.after_update, daemon=True).start()
     w = Window(fullscreen)
     if fullscreen:
         w.showFullScreen()

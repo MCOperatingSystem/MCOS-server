@@ -7,6 +7,8 @@
 #   mcos-server --run ID        starts server ID (what the mcos-server@ID service runs)
 #   mcos-server --backup ID     automatic backup of server ID (mcos-server-backup@ID timer)
 #   mcos-server --phone         answers the phone app (the mcos-server-phone service)
+#   mcos-server --background    keeps servers running on Windows and Mac (services.py)
+#   mcos-server --quit-background   ends it: the servers save and stop first (the Windows installer)
 #   mcos-server --playit        runs playit.gg (the mcos-server-playit service)
 
 import os
@@ -53,6 +55,9 @@ def main():
     if args == ["--phone"]:
         from mcos_server import phones
         return phones.serve()
+    if args in (["--background"], ["--quit-background"]):
+        from mcos_server import services
+        return services.background() if args == ["--background"] else services.quit_background()
     if args and args[0] in ("-h", "--help"):
         print("usage: mcos-server [--fullscreen | --run ID | --backup ID | --playit | --phone]")
         return 0

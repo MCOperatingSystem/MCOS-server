@@ -12,11 +12,15 @@ import platform
 import re
 import socket
 import subprocess
+import sys
+import tempfile
 import time
 
 from . import net, paths, servers
 
 RELEASES = "https://github.com/playit-cloud/playit-agent/releases/latest/download"
+MAC_PACKAGE = "https://github.com/playit-cloud/playit-agent/releases/download/v2.1.1/playit-2.1.1.pkg"
+MAC_SHA256 = "363962c6cef2adf16e32e4cff2871f1cb61671aa1f5bdccddde06a4961b6659d"
 API = "https://api.playit.gg"
 TUNNELS_PAGE = "https://playit.gg/account/tunnels"
 UNIT = "mcos-server-playit.service"
@@ -28,12 +32,15 @@ def arch():
             "armv7l": "armv7", "i686": "i686"}.get(m, m)
 
 
+EXE = ".exe" if sys.platform == "win32" else ""
+
+
 def agent():
-    return os.path.join(paths.playit(), "playit")
+    return os.path.join(paths.playit(), "playit" + EXE)
 
 
 def cli():
-    return os.path.join(paths.playit(), "playit-cli")
+    return os.path.join(paths.playit(), "playit-cli" + EXE)
 
 
 def secret_file():
@@ -66,11 +73,32 @@ def running():
 
 
 def install(progress=lambda text: None):
+    if sys.platform == "darwin":
+        return _install_mac(progress)
     a = arch()
-    for name, dest in ((f"playit-linux-{a}", agent()), (f"playit-cli-linux-{a}", cli())):
+    files = ((f"playit-linux-{a}", agent()), (f"playit-cli-linux-{a}", cli()))
+    if sys.platform == "win32":     # (Windows on ARM runs these too)
+        files = (("playitd-windows-x86_64-signed.exe", agent()), ("playit-windows-x86_64-signed.exe", cli()))
+    for name, dest in files:
         progress("Downloading playit.gg…")
         net.download(f"{RELEASES}/{name}", dest)
         os.chmod(dest, 0o755)
+
+
+def _install_mac(progress):
+    """playit.gg has only an installer package for Mac: the two programs are taken out of it."""
+    progress("Downloading playit.gg…")
+    os.makedirs(paths.playit(), exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=paths.playit()) as folder:
+        pkg = net.download(MAC_PACKAGE, os.path.join(folder, "playit.pkg"), sha256=MAC_SHA256)
+        out = os.path.join(folder, "out")
+        subprocess.run(["pkgutil", "--expand-full", pkg, out], check=True, capture_output=True)
+        found = {n: os.path.join(d, n) for d, _dirs, names in os.walk(out) for n in names
+                 if os.access(os.path.join(d, n), os.X_OK)}
+        for name, dest in (("playitd", agent()), ("playit", cli())):
+            if name not in found:
+                raise RuntimeError("playit.gg's Mac version isn't what it was. Update MC OS Server and try again.")
+            os.replace(found[name], dest)
 
 
 def _run(*args, timeout=60):
@@ -122,10 +150,18 @@ def unlink():
 
 def exec_agent():
     """What the user service runs (`mcos-server --playit`)."""
-    sock = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or paths.playit(),
-                        "mcos-server-playit.sock")
-    os.execv(agent(), [agent(), "--secret-path", secret_file(), "--socket-path", sock,
-                       "-l", log_file()])
+    command = agent_command()
+    os.execv(command[0], command)
+
+
+def agent_command():
+    if sys.platform == "win32":
+        sock = r"\\.\pipe\mcos-server-playit"
+    elif sys.platform == "darwin":      # (a socket's path has little room there, and paths.playit() is long)
+        sock = os.path.join(tempfile.gettempdir(), "mcos-server-playit.sock")
+    else:
+        sock = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or paths.playit(), "mcos-server-playit.sock")
+    return [agent(), "--secret-path", secret_file(), "--socket-path", sock, "-l", log_file()]
 
 
 HOSTPORT = re.compile(r"^[A-Za-z0-9.-]+\.[A-Za-z]{2,}:\d{1,5}$")

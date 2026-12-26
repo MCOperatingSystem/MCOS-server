@@ -15,14 +15,16 @@ import re
 import secrets
 import shutil
 import socket
+import socketserver
 import ssl
 import subprocess
+import sys
 import threading
 import time
 import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import backups, diagnose, java, loaders, mcos_mods, modrinth, net, paths, players, playit, servers
+from . import backups, diagnose, java, loaders, mcos_mods, modrinth, net, paths, players, playit, servers, services
 
 PORT = 47872            # TCP: the phone app; UDP: "which computers have MC OS Server?"
 UNIT = "mcos-server-phone.service"
@@ -60,7 +62,10 @@ def certificate():
         os.makedirs(_path(""), mode=0o700, exist_ok=True)
         old = os.umask(0o077)
         try:
-            subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "36500",
+            if services.NEEDED:
+                _make_certificate(_path("key.pem"), cert + ".tmp")
+            else:
+                subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "36500",
                             "-subj", "/CN=MC OS Server", "-keyout", _path("key.pem"), "-out", cert + ".tmp"], check=True, capture_output=True)
         except FileNotFoundError as e:
             raise RuntimeError("The program openssl is missing. Install it with your system's app store, then try again.") from e
@@ -68,6 +73,27 @@ def certificate():
             os.umask(old)
         os.replace(cert + ".tmp", cert)
     return cert
+
+
+def _make_certificate(key_file, cert_file):
+    """The same as openssl makes, for Windows and Mac, which don't have that program or an old one."""
+    import datetime
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "MC OS Server")])
+    now = datetime.datetime.now(datetime.timezone.utc)
+    cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+            .serial_number(x509.random_serial_number()).not_valid_before(now - datetime.timedelta(days=1))
+            .not_valid_after(now + datetime.timedelta(days=36500))
+            .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+            .sign(key, hashes.SHA256()))
+    with open(key_file, "wb") as f:
+        f.write(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                  serialization.NoEncryption()))
+    with open(cert_file, "wb") as f:
+        f.write(cert.public_bytes(serialization.Encoding.PEM))
 
 
 def fingerprint():
@@ -564,6 +590,11 @@ class Answer(BaseHTTPRequestHandler):
 class Server(ThreadingHTTPServer):
     daemon_threads = True
 
+    def server_bind(self):
+        # (HTTPServer asks the network for this computer's full name here: on a Mac that can take a minute)
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = "", self.server_address[1]
+
     def handle_error(self, request, client_address):
         pass        # (a phone that went away, or something that isn't our app)
 
@@ -584,6 +615,8 @@ def _found():
 
 def _updated():
     """Ends after an update of the app, so that systemd starts the new one."""
+    if getattr(sys, "frozen", False):       # Windows and Mac: the installer ends it itself
+        return
     was = os.stat(__file__).st_mtime
     while True:
         time.sleep(30)

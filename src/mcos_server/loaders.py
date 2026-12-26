@@ -207,10 +207,10 @@ def install(kind, mc, folder, progress=lambda text: None):
             raise RuntimeError(f"The {kind_name(kind)} installer failed:\n{tail}")
         if kind == "neoforge":
             argfile = glob.glob(os.path.join(folder, "libraries", "net", "neoforged", "neoforge",
-                                             loader, "unix_args.txt"))
+                                             loader, "win_args.txt" if os.name == "nt" else "unix_args.txt"))
             if not argfile:
                 raise RuntimeError("NeoForge installed, but its start file is missing.")
-            launch = [f"@{os.path.relpath(argfile[0], folder)}", "nogui"]
+            launch = ["@" + os.path.relpath(argfile[0], folder).replace(os.sep, "/"), "nogui"]
             for f in ("run.sh", "run.bat", "user_jvm_args.txt"):
                 # MC OS Server starts it itself (memory is set in its settings)
                 if f != "user_jvm_args.txt" and os.path.exists(os.path.join(folder, f)):
