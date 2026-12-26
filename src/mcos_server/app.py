@@ -3,6 +3,7 @@
 
 import os
 import sys
+import threading
 
 from PyQt6.QtCore import Qt, QTimer, QUrl
 from PyQt6.QtGui import QAction, QDesktopServices, QIcon
@@ -526,6 +527,8 @@ def main(fullscreen=False):
     app.setApplicationName("MC OS Server")
     app.setDesktopFileName("mcos-server")
     app.setStyleSheet(STYLE)
+    if services.NEEDED:
+        threading.Thread(target=services.after_update, daemon=True).start()
     w = Window(fullscreen)
     if fullscreen:
         w.showFullScreen()

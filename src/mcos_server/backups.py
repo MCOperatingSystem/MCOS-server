@@ -10,7 +10,7 @@ import shutil
 import time
 import zipfile
 
-from . import paths, servers
+from . import paths, servers, services
 
 # how often: (id, shown, systemd OnCalendar)
 SCHEDULES = [
@@ -166,8 +166,23 @@ def schedule_of(s):
     return s.cfg.get("backup", {}).get("every", "daily")
 
 
+def due(every, last, now):
+    """True when an automatic backup should have been made since `last` (Windows and Mac, where
+    services.py looks every minute; the times are the ones systemd uses)."""
+    if every not in ("hourly", "6h", "daily", "weekly"):
+        return False
+    t = time.localtime(now)
+    hour = {"hourly": t.tm_hour, "6h": t.tm_hour // 6 * 6}.get(every, 0)
+    day = t.tm_mday - (t.tm_wday if every == "weekly" else 0)
+    return last < time.mktime((t.tm_year, t.tm_mon, day, hour, 0, 0, 0, 0, -1))
+
+
 def apply_schedule(s):
     """Turns the server's backup timer on or off, at the chosen interval."""
+    if services.NEEDED:         # it reads the interval itself
+        if schedule_of(s) != "off":
+            servers.systemctl("daemon-reload")          # (starts the background program)
+        return
     every = schedule_of(s)
     timer = TIMER.format(s.id)
     calendar = dict((k, c) for k, _l, c in SCHEDULES).get(every)
@@ -187,6 +202,8 @@ def apply_schedule(s):
 
 
 def remove_schedule(s):
+    if services.NEEDED:
+        return
     timer = TIMER.format(s.id)
     servers.systemctl("disable", "--now", timer)
     shutil.rmtree(os.path.join(paths.user_units(), timer + ".d"), ignore_errors=True)

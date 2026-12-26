@@ -4,7 +4,8 @@ with the server's own files and mcos-server.json (what MC OS Server set up).
 
 A server runs as the systemd user service mcos-server@ID (shipped in the package), so it
 keeps running when the window is closed and while the player plays. The service runs
-`mcos-server --run ID`, which starts Java with the server's settings."""
+`mcos-server --run ID`, which starts Java with the server's settings. Windows and Mac have
+no systemd: there services.py does its part."""
 
 import json
 import os
@@ -15,7 +16,7 @@ import subprocess
 import time
 
 from . import java as javamod
-from . import paths, props
+from . import paths, props, services
 
 CONFIG = "mcos-server.json"
 FIRST_PORT, FIRST_RCON = 25565, 25575
@@ -36,6 +37,8 @@ def new_id(name):
 
 
 def total_memory_mb():
+    if services.NEEDED:
+        return services.total_memory_mb()
     try:
         with open("/proc/meminfo") as f:
             for line in f:
@@ -60,6 +63,8 @@ def default_memory_mb():
 
 
 def systemctl(*args, check=False):
+    if services.NEEDED:
+        return services.systemctl(*args)
     return subprocess.run(["systemctl", "--user", *args], capture_output=True, text=True,
                           check=check)
 
@@ -163,6 +168,8 @@ class Server:
             return False
 
     def last_error(self):
+        if services.NEEDED:
+            return services.log_tail(self.unit)
         r = subprocess.run(["journalctl", "--user", "-u", self.unit, "-n", "15", "-o", "cat",
                             "--no-pager"], capture_output=True, text=True)
         return r.stdout.strip()
@@ -229,6 +236,8 @@ class Server:
         pid = self.main_pid()
         if not pid:
             return None
+        if services.NEEDED:
+            return services.usage(pid)
         try:
             with open(f"/proc/{pid}/stat") as f:
                 fields = f.read().rsplit(")", 1)[1].split()
@@ -357,6 +366,8 @@ def delete(s):
 
 
 def trash(path):
+    if services.NEEDED:
+        return services.trash(path)
     for tool in (["gio", "trash"], ["kioclient", "move"]):
         if shutil.which(tool[0]):
             args = tool + [path] + (["trash:/"] if tool[0] == "kioclient" else [])

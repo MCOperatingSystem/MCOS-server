@@ -67,6 +67,17 @@ Every merge to `main` builds a `.rpm` (MC OS, Fedora), `.deb` (Debian, Ubuntu) a
 MCOS Store installs it from there. Needs Python 3, PyQt6 and PyQt6-WebEngine (for the
 playit.gg sign-in window; without it the sign-in page opens in the web browser).
 
+**Windows:** run `mcos-server-VERSION-windows-setup.exe` from [Releases](../../releases/latest)
+(`-windows-arm64-setup.exe` on a PC with an ARM processor).
+
+**Mac (not tested):** `mcos-server-VERSION-mac-apple-silicon-untested.dmg`, or `mac-intel` for an Intel Mac, from
+[Releases](../../releases/latest). Nobody has tried it on a real Mac, so parts of it may not work. macOS 14 or
+newer; the first time, allow it in System Settings > Privacy & Security.
+
+Linux runs the servers as systemd user services. Windows and Mac have no systemd, so there one background
+program does the same (`src/mcos_server/services.py`): it starts at sign-in and keeps servers, backups,
+playit.gg and the phone service going with the window closed.
+
 The app's icon is the theme's `network-server` icon until it has its own.
 
 The MCOS Store's "Build from source" (advanced mode) builds the newest code with

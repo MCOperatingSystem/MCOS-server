@@ -2,6 +2,7 @@
 """Where MC OS Server keeps things. Everything is in the player's home folder."""
 
 import os
+import sys
 
 APP_ID = "mcos-server"
 
@@ -51,7 +52,7 @@ OLD_SERVER = os.path.join(data_home(), "mcos", "server")
 
 
 def version():
-    for p in ("/usr/share/mcos-server/version",
+    for p in ("/usr/share/mcos-server/version", os.path.join(getattr(sys, "_MEIPASS", ""), "VERSION"),
               os.path.join(os.path.dirname(__file__), "..", "..", "VERSION")):
         try:
             with open(p) as f:
