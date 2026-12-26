@@ -16,7 +16,7 @@ TMP = tempfile.mkdtemp()
 os.environ["MCOS_SERVER_HOME"] = TMP
 
 from mcos_server import (backups, cloudflare, diagnose, dns, loaders, mcos_mods, modrinth,  # noqa: E402
-                         net, players, playit, props, rcon, servers)
+                         net, phones, players, playit, props, rcon, servers)
 
 
 def make_server(sid="test", **cfg):
@@ -467,6 +467,70 @@ class CrashHints(unittest.TestCase):
         for total_gb, most in ((4, 2), (8, 6), (16, 12), (32, 24), (2, 2)):
             with mock.patch.object(servers, "total_memory_mb", return_value=total_gb * 1024):
                 self.assertEqual(servers.max_memory_gb(), most, total_gb)
+
+
+class Phones(unittest.TestCase):
+    """The phone's own code (phone/phone_app.py) against the service, over TLS."""
+
+    @classmethod
+    def setUpClass(cls):
+        import types
+        cls.dir = tempfile.mkdtemp()
+        kit = types.ModuleType("phone")
+        kit.files, kit.Problem, kit.android = cls.dir, type("Problem", (Exception,), {}), lambda: None
+        sys.modules["phone"] = kit
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "phone"))
+        import phone_app
+        cls.app, cls.Problem = phone_app, kit.Problem
+        threading.Thread(target=phones.serve, daemon=True).start()
+        for _ in range(100):
+            try:
+                socket.create_connection(("127.0.0.1", phones.PORT)).close()
+                break
+            except OSError:
+                time.sleep(.05)
+
+    def test_only_with_the_code(self):
+        with self.assertRaises(self.Problem):
+            self.app.pair("127.0.0.1", "ABCDEFGH")             # no code was made
+        code = phones.new_code()
+        for _ in range(phones.TRIES):
+            with self.assertRaises(self.Problem):
+                self.app.pair("127.0.0.1", "ABCD-EFGH")
+        with self.assertRaises(self.Problem):
+            self.app.pair("127.0.0.1", code)                    # too many tries
+        code = phones.new_code()
+        self.app.pair("127.0.0.1", code.lower())
+        with self.assertRaises(self.Problem):
+            self.app.pair("127.0.0.1", code)                    # once only
+        self.assertEqual(self.app.pc("home")["ok"]["pc"], phones.pc_name())
+        self.assertNotIn(self.app._pcs[self.app._now]["token"], open(phones._path("phones.json")).read())
+        self.assertIn(self.app._now, [f["id"] for f in self.app.look()])
+
+    def test_what_a_phone_may_do(self):
+        make_server("phoned")
+        self.app.pair("127.0.0.1", phones.new_code())
+        self.app.pc("set", id="phoned", name="From the phone", difficulty="hard")
+        self.assertEqual(self.app.pc("settings", id="phoned")["ok"]["difficulty"], "hard")
+        self.assertEqual(servers.Server("phoned").name, "From the phone")
+        for what, args in (("_server", {"id": "phoned"}), ("mro", {}), ("server", {"id": "../phoned"}), ("remove_backup", {"id": "phoned", "file": "../x"})):
+            with self.assertRaises(self.Problem):
+                self.app.pc(what, **args)
+        for pid in phones.all_phones():
+            phones.forget(pid)
+        self.assertEqual(self.app.pc("home"), {"away": True, "gone": True})
+
+    def test_another_computer_in_its_place(self):
+        self.app.pair("127.0.0.1", phones.new_code())
+        me = self.app._now
+        self.app._pcs["0" * 64] = self.app._pcs[me]
+        self.app._now = "0" * 64
+        with self.assertRaises(self.Problem):
+            self.app.pc("home")
+        self.app._now = me
+        self.app.forget("0" * 64)
+        self.app.forget(me)
+        self.assertEqual(phones.all_phones(), {})
 
 
 if __name__ == "__main__":

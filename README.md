@@ -28,6 +28,10 @@ default. More settings are in ☰ → Advanced mode.
   and port. The records to add by hand are shown too. The token is kept in
   `~/.local/share/mcos-server/cloudflare.json` (readable only by you).
 
+- **On your phone**: the Android app (in the MCOS Updater) starts and stops the servers,
+  shows the console, players, mods, backups and settings, and makes new servers, while the
+  phone is on the same Wi-Fi. ☰ → **Use from your phone** shows the code that lets a phone in.
+
 Servers keep running when the window is closed (and while you play).
 
 ## Where things are
@@ -40,7 +44,8 @@ Servers keep running when the window is closed (and while you play).
 | playit.gg agent and its key | `~/.local/share/mcos-server/playit/` |
 
 A server runs as the systemd user service `mcos-server@ID`, automatic backups as the timer
-`mcos-server-backup@ID`, and playit.gg as `mcos-server-playit`. Nothing needs root.
+`mcos-server-backup@ID`, playit.gg as `mcos-server-playit`, and what answers the phone app (port 47872, only when you
+turned it on; `src/mcos_server/phones.py` says how a phone is let in) as `mcos-server-phone`. Nothing needs root.
 
 The server MC OS used to have built in (`~/.local/share/mcos/server`) is moved in as
 "My server" the first time the app opens.
@@ -52,6 +57,7 @@ mcos-server                 the window
 mcos-server --fullscreen    the window, fullscreen (MC OS's Minecraft session)
 mcos-server --run ID        start server ID in the foreground (what the service runs)
 mcos-server --backup ID     an automatic backup of server ID
+mcos-server --phone         answer the phone app in the foreground (what the service runs)
 ```
 
 ## Packages and releases
@@ -65,6 +71,12 @@ The app's icon is the theme's `network-server` icon until it has its own.
 
 The MCOS Store's "Build from source" (advanced mode) builds the newest code with
 `mcos-build.json` and `packaging/mcos-build.sh`, the same steps as CI.
+
+## The phone app
+
+`phone/` holds the Android app: screens in `main.js`, talking to the computer in
+`phone_app.py`. It's built with the [phone kit](https://github.com/Kinggregv2/MCOS-store/tree/main/phone-kit),
+which also says how to try it in a browser. `phone/test.mjs` runs it against `phone/test-pc.py`.
 
 ## License
 

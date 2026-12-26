@@ -6,6 +6,7 @@
 #   mcos-server --fullscreen    opens it fullscreen (MC OS's Minecraft session)
 #   mcos-server --run ID        starts server ID (what the mcos-server@ID service runs)
 #   mcos-server --backup ID     automatic backup of server ID (mcos-server-backup@ID timer)
+#   mcos-server --phone         answers the phone app (the mcos-server-phone service)
 #   mcos-server --playit        runs playit.gg (the mcos-server-playit service)
 
 import os
@@ -49,8 +50,11 @@ def main():
     if args == ["--playit"]:
         from mcos_server import playit
         return playit.exec_agent()
+    if args == ["--phone"]:
+        from mcos_server import phones
+        return phones.serve()
     if args and args[0] in ("-h", "--help"):
-        print("usage: mcos-server [--fullscreen | --run ID | --backup ID | --playit]")
+        print("usage: mcos-server [--fullscreen | --run ID | --backup ID | --playit | --phone]")
         return 0
     from mcos_server import app
     return app.main(fullscreen="--fullscreen" in args)

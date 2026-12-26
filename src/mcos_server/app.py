@@ -6,12 +6,12 @@ import sys
 
 from PyQt6.QtCore import Qt, QTimer, QUrl
 from PyQt6.QtGui import QAction, QDesktopServices, QIcon
-from PyQt6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QFormLayout,
+from PyQt6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QFormLayout,
                              QHBoxLayout, QLineEdit, QMainWindow, QMenu, QProgressBar,
                              QRadioButton, QScrollArea, QSpinBox, QStackedWidget, QToolButton,
                              QVBoxLayout, QWidget)
 
-from . import cloudflare, loaders, paths, playit, servers
+from . import cloudflare, loaders, paths, phones, playit, servers
 from . import signin  # Qt WebEngine must be loaded before the QApplication is made
 from .dark_mode import apply_color_scheme
 from .ui_common import (STYLE, ask, background, button, card, load_settings, note,
@@ -280,6 +280,87 @@ class CreatePage(QWidget):
                    self.status.setText)
 
 
+class PhoneDialog(QDialog):
+    """Lets the MC OS Server app on a phone run the servers of this computer."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setWindowTitle("Use from your phone")
+        self.setMinimumWidth(520)
+        lay = QVBoxLayout(self)
+        lay.addWidget(title("Your servers on your phone", 16))
+        self.text = note("Start and stop your servers, talk to players, add mods and make backups from "
+                         "your phone, while it's on the same Wi-Fi as this computer.", muted=False)
+        lay.addWidget(self.text)
+        self.code = title("", 30)
+        self.code.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.code.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        lay.addWidget(self.code)
+        self.go = button("Connect a phone", self.connect_phone, primary=True)
+        lay.addWidget(self.go, alignment=Qt.AlignmentFlag.AlignLeft)
+        self.list = QVBoxLayout()
+        lay.addLayout(self.list)
+        self.off = button("Turn this off", self.turn_off, danger=True)
+        lay.addWidget(self.off, alignment=Qt.AlignmentFlag.AlignLeft)
+        self.shown = None
+        self.known = set(phones.all_phones())
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.refresh)
+        self.timer.start(1000)
+        self.on = phones.is_on()
+        self.refresh()
+
+    def connect_phone(self):
+        self.go.setEnabled(False)
+
+        def done(code):
+            self.on = True
+            self.go.setEnabled(True)
+            self.go.setText("New code")
+            self.code.setText(code)
+            self.text.setText("Get MC OS Server from the MCOS Updater app on your phone, open it, pick "
+                              f"{phones.pc_name()} and type this code. It works for ten minutes, for one phone.")
+            self.refresh()
+
+        def failed(msg):
+            self.go.setEnabled(True)
+            self.text.setText("That didn't work: " + msg)
+
+        background(lambda _p: (phones.turn_on(), phones.open_firewall(), phones.new_code())[2], done, failed)
+
+    def refresh(self):
+        now = phones.all_phones()
+        if set(now) - self.known and self.code.text():
+            self.code.setText("")
+            self.go.setText("Connect another phone")
+            self.text.setText("Connected! Your servers are on your phone now.")
+        self.known |= set(now)
+        self.off.setVisible(self.on)
+        if now == self.shown:
+            return
+        self.shown = now
+        while self.list.count():
+            self.list.takeAt(0).widget().deleteLater()
+        for pid, p in now.items():
+            box = card()
+            row = QHBoxLayout(box)
+            row.addWidget(note(p["name"], muted=False), 1)
+            row.addWidget(button("Remove", lambda _=False, i=pid: (phones.forget(i), self.refresh()), danger=True))
+            self.list.addWidget(box)
+
+    def turn_off(self):
+        self.on = False
+        self.code.setText("")
+        background(lambda _p: phones.turn_off())
+        self.text.setText("Off. Your phones can't reach this computer's servers until you press Connect a phone.")
+        self.refresh()
+
+    def done(self, r):
+        self.timer.stop()
+        phones.end_code()
+        super().done(r)
+
+
 class Window(QMainWindow):
     def __init__(self, fullscreen=False):
         super().__init__()
@@ -301,6 +382,7 @@ class Window(QMainWindow):
         self.adv_action.setChecked(bool(self.settings.get("advanced")))
         self.adv_action.toggled.connect(self.set_advanced)
         menu.addAction(self.adv_action)
+        menu.addAction("Use from your phone…", lambda: PhoneDialog(self).exec())
         menu.addAction("Open the servers folder", lambda: QDesktopServices.openUrl(
             QUrl.fromLocalFile(paths.servers())))
         menu.addAction("Report a problem", lambda: QDesktopServices.openUrl(

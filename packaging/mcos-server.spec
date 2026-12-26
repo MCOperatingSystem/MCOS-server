@@ -12,6 +12,8 @@ Requires:       python3-pyqt6
 # playit.gg sign-in inside the app
 Requires:       python3-pyqt6-webengine
 Requires:       systemd
+# the certificate for the phone app
+Requires:       openssl
 
 %description
 Make and run Minecraft servers (Vanilla, Paper, Fabric, NeoForge, Quilt) on this
@@ -38,5 +40,6 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/mcos-server.desktop
 %{_userunitdir}/mcos-server-backup@.service
 %{_userunitdir}/mcos-server-backup@.timer
 %{_userunitdir}/mcos-server-playit.service
+%{_userunitdir}/mcos-server-phone.service
 %{_datadir}/applications/mcos-server.desktop
 %{_datadir}/mcos-server/
