@@ -185,7 +185,7 @@ jobs:
           python -m pip install --disable-pip-version-check -q PyQt6 PyQt6-WebEngine cryptography
           python -m unittest discover -s tests -v
           python tests/real_server.py
-      - uses: Kinggregv2/MCOS-store/mac-kit@claude/project-thread-heu1pu
+      - uses: Kinggregv2/MCOS-store/mac-kit@main
         with:
           name: MC OS Server
           slug: mcos-server

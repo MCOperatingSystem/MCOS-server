@@ -12,7 +12,7 @@ from PyQt6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, Q
                              QRadioButton, QScrollArea, QSpinBox, QStackedWidget, QToolButton,
                              QVBoxLayout, QWidget)
 
-from . import cloudflare, loaders, paths, phones, playit, servers
+from . import cloudflare, loaders, paths, phones, playit, servers, services
 from . import signin  # Qt WebEngine must be loaded before the QApplication is made
 from .dark_mode import apply_color_scheme
 from .ui_common import (STYLE, ask, background, button, card, load_settings, note,
