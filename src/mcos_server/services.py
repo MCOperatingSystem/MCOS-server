@@ -250,6 +250,9 @@ class Unit:
                 self.proc = proc = subprocess.Popen(command, cwd=folder, stdin=subprocess.PIPE, stdout=log,
                                                     stderr=subprocess.STDOUT, **how)
                 self.state = "active"
+            if self.name == "mcos-server-playit.service":
+                from . import playit
+                playit.watch(proc)      # ends it when it's stuck
             code = proc.wait()
         except Exception as e:  # noqa: BLE001 — shown to the person as the server's last words
             code = 1
