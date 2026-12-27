@@ -51,7 +51,7 @@ def main():
         return backup(args[1])
     if args == ["--playit"]:
         from mcos_server import playit
-        return playit.exec_agent()
+        return playit.run_agent()
     if args == ["--phone"]:
         from mcos_server import phones
         return phones.serve()

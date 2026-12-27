@@ -10,6 +10,7 @@ runs as the user service mcos-server-playit (`mcos-server --playit`)."""
 import os
 import platform
 import re
+import signal
 import socket
 import subprocess
 import sys
@@ -148,10 +149,69 @@ def unlink():
         pass
 
 
-def exec_agent():
-    """What the user service runs (`mcos-server --playit`)."""
-    command = agent_command()
-    os.execv(command[0], command)
+def run_agent():
+    """What the user service runs (`mcos-server --playit`). systemd starts it again when it ends."""
+    proc = subprocess.Popen(agent_command())
+    signal.signal(signal.SIGTERM, lambda *_: proc.terminate())
+    watch(proc)
+    return proc.wait()
+
+
+class StuckCheck:
+    """Notices in playit's log that it lost playit.gg and can't get back.
+
+    After a network change (router restart, new IP address) playit up to 2.1.1 keeps using its
+    old, dead connection for ever, while everything looks fine. Only starting it again helps
+    (playit-cloud/playit-agent#248)."""
+    LINE = "failed to authenticate"     # every few seconds while it's stuck
+    TIMES, SECONDS, GAP = 5, 60, 30
+
+    def __init__(self):
+        self.seen = []
+
+    def stuck(self, text, now):
+        for _ in range(text.count(self.LINE)):
+            if self.seen and now - self.seen[-1] > self.GAP:
+                self.seen = []          # it got back by itself in between
+            self.seen.append(now)
+        return (len(self.seen) >= self.TIMES and now - self.seen[-1] <= self.GAP
+                and self.seen[-1] - self.seen[0] >= self.SECONDS)
+
+
+def watch(proc, every=5):
+    """Follows the agent `proc` until it ends, and ends it when it's stuck: whoever started it
+    then starts a new one."""
+    def size():
+        try:
+            return os.path.getsize(log_file())
+        except OSError:
+            return 0
+
+    check, at = StuckCheck(), size()
+    while True:
+        try:
+            proc.wait(every)
+            return
+        except subprocess.TimeoutExpired:
+            pass
+        if size() < at:                 # playit began a new log file
+            at = 0
+        try:
+            with open(log_file(), "rb") as f:
+                f.seek(at)
+                new = f.read()
+        except OSError:
+            continue
+        new = new[:new.rfind(b"\n") + 1]    # only whole lines
+        at += len(new)
+        if check.stuck(new.decode("utf-8", "replace"), time.monotonic()):
+            print("playit.gg lost its connection and can't get it back: starting it again.", flush=True)
+            proc.terminate()
+            try:
+                proc.wait(10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+            return
 
 
 def agent_command():

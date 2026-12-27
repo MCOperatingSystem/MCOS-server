@@ -5,6 +5,7 @@ import json
 import os
 import socket
 import struct
+import subprocess
 import sys
 import tempfile
 import threading
@@ -16,7 +17,7 @@ TMP = tempfile.mkdtemp()
 os.environ["MCOS_SERVER_HOME"] = TMP
 
 from mcos_server import (backups, cloudflare, diagnose, dns, loaders, mcos_mods, modrinth,  # noqa: E402
-                         net, phones, players, playit, props, rcon, servers)
+                         net, paths, phones, players, playit, props, rcon, servers)
 
 
 def make_server(sid="test", **cfg):
@@ -272,6 +273,40 @@ class Playit(unittest.TestCase):
         with open(playit.secret_file(), "w") as f:
             f.write('secret_key = "abc123"\n')
         self.assertEqual(playit.read_secret(), "abc123")
+
+
+class PlayitStuck(unittest.TestCase):
+    LINE = "2026-12-27T13:00:00Z ERROR maintained_control: failed to authenticate error=Timeout\n"
+
+    def test_stuck_only_when_it_goes_on(self):
+        c = playit.StuckCheck()
+        self.assertFalse(any(c.stuck(self.LINE, t) for t in range(0, 56, 7)))
+        self.assertTrue(c.stuck(self.LINE, 63))
+
+    def test_getting_back_by_itself_is_fine(self):
+        c = playit.StuckCheck()
+        for start in (0, 300, 600):
+            self.assertFalse(any(c.stuck(self.LINE, start + t) for t in range(0, 50, 7)))
+            self.assertFalse(c.stuck("INFO all good\n", start + 200))
+
+    def test_watch_ends_a_stuck_agent_and_ignores_old_lines(self):
+        os.makedirs(paths.playit(), exist_ok=True)
+        with open(playit.log_file(), "w") as f:
+            f.write(self.LINE * 50)
+        proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        seconds, playit.StuckCheck.SECONDS = playit.StuckCheck.SECONDS, 0
+        try:
+            t = threading.Thread(target=playit.watch, args=(proc, 0.05), daemon=True)
+            t.start()
+            time.sleep(0.5)
+            self.assertIsNone(proc.poll())
+            with open(playit.log_file(), "a") as f:
+                f.write(self.LINE * 5)
+            t.join(10)
+            self.assertIsNotNone(proc.wait(10))
+        finally:
+            playit.StuckCheck.SECONDS = seconds
+            proc.kill()
 
 
 class PlayitTunnel(unittest.TestCase):
