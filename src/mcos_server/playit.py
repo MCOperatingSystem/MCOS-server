@@ -7,6 +7,7 @@ root is needed. Linking uses playit's claim flow: the player signs in on playit.
 page and accepts this computer, MC OS Server never sees their account. The agent then
 runs as the user service mcos-server-playit (`mcos-server --playit`)."""
 
+import json
 import os
 import platform
 import re
@@ -15,9 +16,10 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
-from . import net, paths, servers
+from . import net, paths, servers, services
 
 RELEASES = "https://github.com/playit-cloud/playit-agent/releases/latest/download"
 MAC_PACKAGE = "https://github.com/playit-cloud/playit-agent/releases/download/v2.1.1/playit-2.1.1.pkg"
@@ -151,6 +153,9 @@ def unlink():
 
 def run_agent():
     """What the user service runs (`mcos-server --playit`). systemd starts it again when it ends."""
+    note = os.path.join(paths.playit(), "started-by")
+    with open(note, "w") as f:        # (see restart_after_update)
+        f.write(paths.version())
     proc = subprocess.Popen(agent_command())
     signal.signal(signal.SIGTERM, lambda *_: proc.terminate())
     watch(proc)
@@ -178,9 +183,128 @@ class StuckCheck:
                 and self.seen[-1] - self.seen[0] >= self.SECONDS)
 
 
+def answers(host, port, timeout=8):
+    """Whether a Minecraft server answers there, the way the game's server list asks."""
+    def number(n):
+        out = b""
+        while n > 127:
+            out, n = out + bytes([n & 127 | 128]), n >> 7
+        return out + bytes([n])
+
+    name = host.encode()
+    hello = b"\0" + number(767) + number(len(name)) + name + port.to_bytes(2, "big") + b"\1"
+    try:
+        with socket.create_connection((host, port), timeout) as c:
+            c.settimeout(timeout)
+            c.sendall(number(len(hello)) + hello + b"\1\0")
+            return bool(c.recv(1))
+    except (OSError, UnicodeError):
+        return False
+
+
+def reachable():
+    """Whether friends get through playit.gg to this computer's servers: True, False (the server
+    answers here, but not at its playit.gg address) or None (can't be told now)."""
+    found = None
+    try:
+        for t in rundata().get("tunnels", []):
+            port, direct = t.get("local_port"), _info(t)[1]
+            if t.get("tunnel_type") != "minecraft-java" or not port or not direct \
+                    or not answers("127.0.0.1", port):
+                continue
+            host, _, out = direct.rpartition(":")
+            if answers(host, int(out)):
+                return True
+            found = False
+    except (PlayitError, net.NetError, OSError, ValueError, AttributeError, TypeError):
+        return None                     # no internet, or playit.gg itself is away
+    return found
+
+
+class ReachCheck:
+    """Asks every minute whether friends get through. playit can lose its place at playit.gg
+    without noticing: it runs, writes no error, and nobody can join until it's started again.
+
+    When starting it again doesn't help (then it's playit.gg's own trouble), it waits longer
+    each time, as that also throws out whoever is still playing."""
+    EVERY, FAILS, WAIT, MOST = 60, 3, 600, 7200
+
+    def __init__(self):
+        self.fails = 0
+
+    @staticmethod
+    def _file():
+        return os.path.join(paths.playit(), "restarted.json")
+
+    def _last(self):
+        try:
+            with open(self._file()) as f:
+                last = json.load(f)
+            return float(last["at"]), float(last["wait"])
+        except (OSError, ValueError, KeyError, TypeError):
+            return 0, 0
+
+    def stuck(self):
+        ok = reachable()
+        if ok:
+            self.fails = 0
+            try:
+                os.remove(self._file())
+            except OSError:
+                pass
+        elif ok is None:
+            self.fails = 0
+        else:
+            self.fails += 1
+        if self.fails < self.FAILS:
+            return False
+        (at, wait), now = self._last(), time.time()
+        if at <= now < at + wait:
+            return False
+        with open(self._file(), "w") as f:
+            json.dump({"at": now, "wait": min(self.MOST, wait * 2 or self.WAIT)}, f)
+        return True
+
+    def run(self, proc, found):
+        while True:
+            try:
+                proc.wait(self.EVERY)
+                return
+            except subprocess.TimeoutExpired:
+                pass
+            try:
+                if self.stuck():
+                    found.set()
+                    return
+            except Exception as e:  # noqa: BLE001 (the next one may work)
+                print("Couldn't check the playit.gg address:", e, flush=True)
+
+
+def restart_after_update():
+    """After an update of MC OS Server, playit still runs the way the old version started it.
+    Starts it again, unless somebody is playing (then at the next chance). Linux only: the
+    background program of the others starts anew by itself."""
+    from . import players
+    if services.NEEDED or not running():
+        return False
+    try:
+        with open(os.path.join(paths.playit(), "started-by")) as f:
+            if f.read() == paths.version():
+                return False
+    except OSError:
+        pass
+    if any(s.state() == "running" and players.online(s) != [] for s in servers.all_servers()):
+        return False
+    servers.systemctl("restart", UNIT)
+    return True
+
+
 def watch(proc, every=5):
     """Follows the agent `proc` until it ends, and ends it when it's stuck: whoever started it
     then starts a new one."""
+    unreachable = threading.Event()
+    threading.Thread(target=ReachCheck().run, args=(proc, unreachable), daemon=True).start()
+
     def size():
         try:
             return os.path.getsize(log_file())
@@ -201,11 +325,13 @@ def watch(proc, every=5):
                 f.seek(at)
                 new = f.read()
         except OSError:
-            continue
+            new = b""
         new = new[:new.rfind(b"\n") + 1]    # only whole lines
         at += len(new)
-        if check.stuck(new.decode("utf-8", "replace"), time.monotonic()):
-            print("playit.gg lost its connection and can't get it back: starting it again.", flush=True)
+        lost = check.stuck(new.decode("utf-8", "replace"), time.monotonic())
+        if lost or unreachable.is_set():
+            print("playit.gg lost its connection and can't get it back: starting it again." if lost else
+                  "Nobody can join through playit.gg: starting it again.", flush=True)
             proc.terminate()
             try:
                 proc.wait(10)
