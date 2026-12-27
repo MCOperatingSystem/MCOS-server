@@ -529,6 +529,8 @@ def main(fullscreen=False):
     app.setStyleSheet(STYLE)
     if services.NEEDED:
         threading.Thread(target=services.after_update, daemon=True).start()
+    else:
+        threading.Thread(target=playit.restart_after_update, daemon=True).start()
     w = Window(fullscreen)
     if fullscreen:
         w.showFullScreen()

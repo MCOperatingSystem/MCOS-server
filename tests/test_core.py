@@ -309,6 +309,95 @@ class PlayitStuck(unittest.TestCase):
             proc.kill()
 
 
+class PlayitReach(unittest.TestCase):
+    def setUp(self):
+        os.makedirs(paths.playit(), exist_ok=True)
+        self.real = playit.reachable, playit.rundata, playit.running, servers.systemctl, playit.services.NEEDED
+        self.tearDownFile()
+
+    def tearDownFile(self):
+        for name in ("restarted.json", "started-by"):
+            if os.path.exists(os.path.join(paths.playit(), name)):
+                os.remove(os.path.join(paths.playit(), name))
+
+    def tearDown(self):
+        playit.reachable, playit.rundata, playit.running, servers.systemctl, playit.services.NEEDED = self.real
+        self.tearDownFile()
+
+    def says(self, *answers):
+        left = list(answers)
+        playit.reachable = lambda: left.pop(0)
+
+    def test_three_misses_in_a_row(self):
+        c = playit.ReachCheck()
+        self.says(False, False, True, False, None, False, False, False)
+        self.assertEqual([c.stuck() for _ in range(8)], [False] * 7 + [True])
+
+    def test_waits_longer_when_it_does_not_help(self):
+        playit.reachable = lambda: False
+        waits = []
+        for _ in range(6):
+            c = playit.ReachCheck()
+            self.assertEqual([c.stuck() for _ in range(3)], [False, False, True])
+            again = playit.ReachCheck()     # the new playit doesn't get through either
+            self.assertFalse(any(again.stuck() for _ in range(5)))
+            with open(c._file()) as f:
+                last = json.load(f)
+            waits.append(last["wait"])
+            last["at"] -= last["wait"]
+            with open(c._file(), "w") as f:
+                json.dump(last, f)
+        self.assertEqual(waits, [600, 1200, 2400, 4800, 7200, 7200])
+        self.says(True)
+        c.stuck()
+        self.assertFalse(os.path.exists(c._file()))
+
+    def test_reachable_needs_the_server_to_answer_here(self):
+        s = socket.create_server(("127.0.0.1", 0))
+        s.settimeout(5)
+        port = s.getsockname()[1]
+        dead = socket.create_server(("127.0.0.1", 0))
+        gone = dead.getsockname()[1]
+        dead.close()
+
+        def answer():
+            while True:
+                try:
+                    c, _ = s.accept()
+                except OSError:
+                    return
+                with c:
+                    if c.recv(100):
+                        c.sendall(b"\x05\x00\x03{} ")
+        threading.Thread(target=answer, daemon=True).start()
+
+        def tunnel(local, out):
+            playit.rundata = lambda: {"tunnels": [{"assigned_domain": "localhost", "port": {"from": out},
+                                                   "local_port": local, "tunnel_type": "minecraft-java"}]}
+            return playit.reachable()
+        try:
+            self.assertIs(tunnel(port, port), True)
+            self.assertIs(tunnel(port, gone), False)
+            self.assertIsNone(tunnel(gone, gone))       # the server is off
+        finally:
+            s.close()
+
+        def offline():
+            raise net.NetError("no internet")
+        playit.rundata = offline
+        self.assertIsNone(playit.reachable())
+
+    def test_restart_after_update_once(self):
+        calls = []
+        playit.services.NEEDED, playit.running = False, lambda: True
+        servers.systemctl = lambda *a, **k: calls.append(a) or subprocess.CompletedProcess(a, 0, "", "")
+        self.assertTrue(playit.restart_after_update())
+        self.assertIn(("restart", playit.UNIT), calls)
+        with open(os.path.join(paths.playit(), "started-by"), "w") as f:
+            f.write(paths.version())
+        self.assertFalse(playit.restart_after_update())
+
+
 class PlayitTunnel(unittest.TestCase):
     def test_creates_tunnel_then_returns_address(self):
         calls = []
