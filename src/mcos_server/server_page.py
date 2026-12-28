@@ -179,13 +179,17 @@ class CustomAddressDialog(QDialog):
         self.signin_window = signin.open_signin(
             self, cloudflare.TOKEN_PAGE, title="Sign in to Cloudflare",
             text="Sign in to Cloudflare, then press Continue to summary and Create Token. This "
-                 "window closes by itself when it's done.")
+                 "window closes by itself when it's done.", on_browser=self.cf_in_browser)
         if self.signin_window:
             self.signin_window.watch(cloudflare.FIND_TOKEN_JS, self.cf_try_tokens)
         else:
-            self.cf_status.setText("Cloudflare opened in your web browser: sign in, press "
-                                   "Continue to summary → Create Token, then copy the token "
-                                   "into the box below.")
+            self.cf_in_browser()
+
+    def cf_in_browser(self):
+        self.signin_window = None
+        self.cf_status.setText("Cloudflare opened in your web browser: sign in, press "
+                               "Continue to summary → Create Token, then copy the token "
+                               "into the box above and press Use it.")
 
     def cf_try_tokens(self, candidates):
         candidates = [c for c in (candidates or []) if c]
