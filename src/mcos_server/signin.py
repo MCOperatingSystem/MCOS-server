@@ -4,12 +4,17 @@ accept, done. The page is playit.gg's own: the app never sees the password. With
 WebEngine installed, the page opens in the normal web browser instead."""
 
 import os
+import sys
 
 from PyQt6.QtCore import QTimer, QUrl
-from PyQt6.QtGui import QDesktopServices
-from PyQt6.QtWidgets import QDialog, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout
+from PyQt6.QtGui import QDesktopServices, QImage
+from PyQt6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout
 
 from . import paths
+
+if sys.platform.startswith("linux"):
+    # some graphics drivers leave the page white, and a sign-in page doesn't need the graphics card
+    os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--disable-gpu")
 
 try:
     from PyQt6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile
@@ -26,9 +31,28 @@ PLAYIT_INFO = ("Sign in (or make a free account with an email you can open), the
                "Add agent. This window closes by itself when it's done.")
 
 
+BLANK = ("<b>Is the page empty?</b> Press Open in my web browser and sign in there. Keep MC OS "
+         "Server open while you do.")
+
+
+def is_blank(image):
+    """Whether a picture of the page is one single colour: nothing was drawn."""
+    if image.isNull():
+        return True
+    image = image.convertToFormat(QImage.Format.Format_RGB32)
+    first = image.pixel(0, 0)
+    return all(image.pixel(x, y) == first for y in range(0, image.height(), 3)
+               for x in range(0, image.width(), 3))
+
+
 class SignInWindow(QDialog):
-    def __init__(self, parent, url, title="Sign in to playit.gg", text=PLAYIT_INFO):
+    """`on_browser` is called when the player goes on in their own web browser."""
+
+    CHECK_MS = 6000
+
+    def __init__(self, parent, url, title="Sign in to playit.gg", text=PLAYIT_INFO, on_browser=None):
         super().__init__(parent)
+        self.url, self.on_browser = url, on_browser
         self.setWindowTitle(title)
         self.resize(1000, 760)
         lay = QVBoxLayout(self)
@@ -41,10 +65,17 @@ class SignInWindow(QDialog):
         # a thin bar: the page gets all the room
         info.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
         top.addWidget(info, 1)
-        other = QLabel(f'<a href="{url}">Open in my web browser instead</a>')
-        other.linkActivated.connect(lambda u: QDesktopServices.openUrl(QUrl(u)))
+        other = QPushButton("Open in my web browser")
+        other.setAutoDefault(False)
+        other.clicked.connect(self.use_browser)
         top.addWidget(other)
         lay.addLayout(top, 0)
+        self.blank_note = QLabel(BLANK)
+        self.blank_note.setWordWrap(True)
+        self.blank_note.setContentsMargins(10, 6, 10, 10)
+        self.blank_note.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
+        self.blank_note.hide()
+        lay.addWidget(self.blank_note)
         # the view first: Qt removes it (and its page) before the profile when closing
         self.view = QWebEngineView(self)
         # a profile of its own that remembers the sign-in, kept with playit.gg's files
@@ -56,6 +87,25 @@ class SignInWindow(QDialog):
         self.view.load(QUrl(url))
         lay.addWidget(self.view, 1)
         self.timer = None
+        self.blank_timer = QTimer(self)
+        self.blank_timer.timeout.connect(self.check_blank)
+        self.blank_timer.start(self.CHECK_MS)
+
+    def check_blank(self):
+        if self.isVisible():
+            self.blank_note.setVisible(is_blank(self.view.grab().toImage()))
+
+    def use_browser(self):
+        QDesktopServices.openUrl(QUrl(self.url))
+        self.close()
+        if self.on_browser:
+            self.on_browser()
+
+    def done(self, r):
+        for t in (self.timer, self.blank_timer):
+            if t:
+                t.stop()
+        super().done(r)
 
     def watch(self, js, callback, every_ms=2000):
         """Runs js in the page every so often and hands its result to callback."""
