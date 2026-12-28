@@ -461,6 +461,36 @@ class PlayitRemove(unittest.TestCase):
         self.assertEqual(len([c for c in calls if c[0] == "/tunnels/delete"]), 1)
 
 
+class CloudflareFollow(unittest.TestCase):
+    def test_own_address_follows_the_tunnel(self):
+        custom = {"domain": "example.com", "sub": "", "target": "old.tun.ply.gg:1111", "address": "example.com",
+                  "cloudflare": {"zone_id": "z", "records": [{"id": "r1", "type": "SRV"}]}}
+        self.assertFalse(cloudflare.moved(custom, "old.tun.ply.gg:1111"))
+        self.assertFalse(cloudflare.moved(custom, None))
+        self.assertFalse(cloudflare.moved(None, "new.tun.ply.gg:2222"))
+        self.assertTrue(cloudflare.moved(custom, "new.tun.ply.gg:2222"))
+        calls, real = [], (cloudflare.api, cloudflare.read_token)
+
+        def fake(path, method="GET", body=None, token=None):
+            calls.append((method, path, body))
+            return [{"id": "r1", "type": "SRV", "name": "_minecraft._tcp.example.com"}] if method == "GET" else {"id": "r1"}
+        cloudflare.api, cloudflare.read_token = fake, lambda: "t"
+        try:
+            new = cloudflare.follow(custom, "new.tun.ply.gg:2222")
+            put = [c for c in calls if c[0] == "PUT"]
+            self.assertEqual(len(put), 1)
+            self.assertEqual(put[0][1], "/zones/z/dns_records/r1")
+            self.assertEqual((put[0][2]["data"]["target"], put[0][2]["data"]["port"]), ("new.tun.ply.gg", 2222))
+            self.assertFalse([c for c in calls if c[0] == "DELETE"])
+            self.assertEqual((new["target"], new["address"]), ("new.tun.ply.gg:2222", "example.com"))
+            self.assertFalse(cloudflare.moved(new, "new.tun.ply.gg:2222"))
+            self.assertIsNone(cloudflare.follow({**custom, "cloudflare": None}, "new.tun.ply.gg:2222"))
+            cloudflare.read_token = lambda: None
+            self.assertIsNone(cloudflare.follow(custom, "new.tun.ply.gg:2222"))
+        finally:
+            cloudflare.api, cloudflare.read_token = real
+
+
 class Cloudflare(unittest.TestCase):
     def test_set_up_adds_or_updates(self):
         calls = []
