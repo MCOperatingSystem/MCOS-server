@@ -42,6 +42,12 @@ def copy_row(label_text):
     return row, lab, b
 
 
+def others_records(s):
+    """Cloudflare records that other servers on this PC still use: they stay."""
+    return [r.get("id") for o in servers.all_servers() if o.id != s.id
+            for r in ((o.cfg.get("custom") or {}).get("cloudflare") or {}).get("records", [])]
+
+
 class CustomAddressDialog(QDialog):
     """Your own address (domain) for the server: set up on Cloudflare by the app after you
     sign in there, or the records to add yourself."""
@@ -237,9 +243,7 @@ class CustomAddressDialog(QDialog):
             self.cf_status.setText(msg)
 
         old = self.s.cfg.get("custom", {}).get("cloudflare")
-        # records other servers on this PC still use stay
-        keep = [r.get("id") for o in servers.all_servers() if o.id != self.s.id
-                for r in ((o.cfg.get("custom") or {}).get("cloudflare") or {}).get("records", [])]
+        keep = others_records(self.s)
         background(lambda _p: cloudflare.set_up(name, zid, sub, target, old, keep),
                    done, failed)
 
@@ -1004,6 +1008,13 @@ class ServerPage(QWidget):
                                 "not be able to join until it is. Sign in with the account you use for "
                                 "sharing, open Security → Verify Email and type the code you get. "
                                 "Can't open that email? Use another account.", muted=False)
+        self.moved_note = note("<b>Your own address still leads to your old playit.gg address,</b> so "
+                               "friends can't join with it. Press Change my own address, then Set it "
+                               "up for me.", muted=False)
+        self.moved_note.hide()
+        self.following = False
+        self.follow_tried = None
+        lay.addWidget(self.moved_note)
         lay.addWidget(self.verify_note)
         vrow = QHBoxLayout()
         self.verify_btn = button("Verify my email", self.verify_email, primary=True)
@@ -1083,10 +1094,36 @@ class ServerPage(QWidget):
 
             def got(found):
                 self.tunnels, self.unverified = found
+                self.follow_tunnel()
                 self.refresh_share()
                 self.refresh_net_address()
             background(lambda _p: (playit.tunnels(), playit.email_unverified()), got,
                        lambda _m: None)
+
+    def follow_tunnel(self):
+        """When playit.gg gave the server a new address, your own address goes along."""
+        t = playit.tunnel_for(self.s.port, self.tunnels)
+        direct = t[3] if t else None
+        custom = self.s.cfg.get("custom")
+        gone = cloudflare.moved(custom, direct)
+        self.moved_note.setVisible(gone and not self.following)
+        if not gone or self.following or (self.follow_tried and time.monotonic() - self.follow_tried < 600):
+            return
+        self.following, self.follow_tried = True, time.monotonic()
+        self.moved_note.hide()
+
+        def done(new):
+            self.following = False
+            if new and self.s.cfg.get("custom") == custom:      # not changed by hand meanwhile
+                self.s.cfg["custom"] = new
+                self.s.save()
+            self.follow_tunnel()
+
+        def failed(_m):
+            self.following = False
+            self.follow_tunnel()
+
+        background(lambda _p: cloudflare.follow(custom, direct, others_records(self.s)), done, failed)
 
     def verify_email(self):
         signin.open_signin(self, playit.SETTINGS_PAGE, title="Verify your email on playit.gg",

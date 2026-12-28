@@ -156,6 +156,23 @@ def set_up(zone_name, zone_id, sub, target, old=None, keep_ids=()):
     return full, kept
 
 
+def moved(custom, direct):
+    """Whether a server's own address (its "custom" setting) leads to an older playit.gg address
+    than `direct`, the one its tunnel has now."""
+    return bool(custom and direct and custom.get("target")
+                and dns.split_target(custom["target"]) != dns.split_target(direct))
+
+
+def follow(custom, direct, keep_ids=()):
+    """Points the own address at the new playit.gg address `direct`. Returns the new "custom"
+    setting, or None when the app can't: it didn't make the records, or isn't signed in."""
+    kept = custom.get("cloudflare") or {}
+    if not kept.get("zone_id") or not read_token():
+        return None
+    full, made = set_up(custom["domain"], kept["zone_id"], custom.get("sub", ""), direct, kept, keep_ids)
+    return {**custom, "target": direct, "address": full, "cloudflare": made}
+
+
 def old_srv_records(zone_id):
     """All Minecraft SRV records on a domain: [{"id", "name"}]."""
     out = []
