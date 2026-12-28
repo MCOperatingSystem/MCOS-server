@@ -1000,6 +1000,19 @@ class ServerPage(QWidget):
         self.share_bar.setMaximumWidth(200)
         self.share_bar.hide()
         lay.addWidget(self.share_bar)
+        self.verify_note = note("<b>Your email address isn't verified on playit.gg.</b> Friends may "
+                                "not be able to join until it is. Sign in with the account you use for "
+                                "sharing, open Security → Verify Email and type the code you get. "
+                                "Can't open that email? Use another account.", muted=False)
+        lay.addWidget(self.verify_note)
+        vrow = QHBoxLayout()
+        self.verify_btn = button("Verify my email", self.verify_email, primary=True)
+        self.relink_btn = button("Use another playit.gg account…", self.use_other_account)
+        vrow.addWidget(self.verify_btn)
+        vrow.addWidget(self.relink_btn)
+        vrow.addStretch()
+        lay.addLayout(vrow)
+        self.unverified = False
         brow = QHBoxLayout()
         self.share_go = button("", self.share_step, primary=True)
         self.retry_btn = button("Try again", lambda: self.make_tunnel(force=True))
@@ -1035,6 +1048,8 @@ class ServerPage(QWidget):
         self.share_addr.setVisible(bool(addr))
         self.share_copy.setVisible(bool(addr))
         self.unlink_btn.setVisible(linked)
+        for x in (self.verify_note, self.verify_btn, self.relink_btn):
+            x.setVisible(linked and self.unverified)
         self.custom_btn.setVisible(bool(addr))
         self.custom_btn.setText("Change my own address…" if own else
                                 "Use my own address (custom domain)…")
@@ -1067,10 +1082,24 @@ class ServerPage(QWidget):
             self.tunnels_checked = time.monotonic()
 
             def got(found):
-                self.tunnels = found
+                self.tunnels, self.unverified = found
                 self.refresh_share()
                 self.refresh_net_address()
-            background(lambda _p: playit.tunnels(), got, lambda _m: None)
+            background(lambda _p: (playit.tunnels(), playit.email_unverified()), got,
+                       lambda _m: None)
+
+    def verify_email(self):
+        signin.open_signin(self, playit.SETTINGS_PAGE, title="Verify your email on playit.gg",
+                           text="Open Security → Verify Email and type the code playit.gg sent you. "
+                                "Then close this window.")
+
+    def use_other_account(self):
+        if ask(self, "Use another account", "Link this computer to another playit.gg account? Your "
+                                            "servers get new playit.gg addresses, and the old ones "
+                                            "stop working.", yes="Use another account"):
+            playit.unlink()
+            self.tunnels, self.unverified = [], False
+            self.share_step()
 
     def make_tunnel(self, force=False):
         """Has playit.gg make this server's Minecraft tunnel (no clicking on playit.gg)."""

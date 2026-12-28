@@ -26,6 +26,7 @@ MAC_PACKAGE = "https://github.com/playit-cloud/playit-agent/releases/download/v2
 MAC_SHA256 = "363962c6cef2adf16e32e4cff2871f1cb61671aa1f5bdccddde06a4961b6659d"
 API = "https://api.playit.gg"
 TUNNELS_PAGE = "https://playit.gg/account/tunnels"
+SETTINGS_PAGE = "https://playit.gg/account/settings"
 UNIT = "mcos-server-playit.service"
 
 
@@ -409,6 +410,17 @@ def tunnels():
     except (PlayitError, net.NetError, AttributeError, TypeError):
         # playit's newer API, which has fewer details
         return parse_tunnels(api("/v1/agents/rundata"))
+
+
+def email_unverified():
+    """Whether the player still has to confirm their email address on playit.gg. Until then
+    playit.gg may let nobody through, without saying why."""
+    if not read_secret():
+        return False
+    try:
+        return rundata().get("account_status") == "email-not-verified"
+    except (PlayitError, net.NetError, AttributeError):
+        return False
 
 
 def ensure_tunnel(port, name, progress=lambda text: None, wait=90):

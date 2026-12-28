@@ -22,8 +22,8 @@ def available():
     return QWebEngineView is not None
 
 
-PLAYIT_INFO = ("Sign in (or make a free account), then press Accept / Add agent. This window "
-               "closes by itself when it's done.")
+PLAYIT_INFO = ("Sign in (or make a free account with an email you can open), then press Accept / "
+               "Add agent. This window closes by itself when it's done.")
 
 
 class SignInWindow(QDialog):

@@ -398,6 +398,18 @@ class PlayitReach(unittest.TestCase):
         self.assertFalse(playit.restart_after_update())
 
 
+class PlayitEmail(unittest.TestCase):
+    def test_unverified_email(self):
+        real = playit.rundata, playit.read_secret
+        playit.read_secret = lambda: "k"
+        try:
+            for status, want in (("email-not-verified", True), ("ready", False), (None, False)):
+                playit.rundata = lambda: {"account_status": status}
+                self.assertIs(playit.email_unverified(), want)
+        finally:
+            playit.rundata, playit.read_secret = real
+
+
 class PlayitTunnel(unittest.TestCase):
     def test_creates_tunnel_then_returns_address(self):
         calls = []
