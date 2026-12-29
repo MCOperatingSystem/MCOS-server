@@ -32,6 +32,9 @@ WizardStyle=modern
 UninstallDisplayName=MC OS Server
 CloseApplications=force
 RestartApplications=no
+#ifdef Sign
+SignTool=mcos
+#endif
 
 [Tasks]
 Name: "desktopicon"; Description: "Put MC OS Server on the desktop"; Flags: unchecked
