@@ -42,4 +42,5 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/mcos-server.desktop
 %{_userunitdir}/mcos-server-playit.service
 %{_userunitdir}/mcos-server-phone.service
 %{_datadir}/applications/mcos-server.desktop
+%{_datadir}/icons/hicolor/scalable/apps/mcos-server.svg
 %{_datadir}/mcos-server/

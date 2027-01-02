@@ -366,7 +366,7 @@ class Window(QMainWindow):
     def __init__(self, fullscreen=False):
         super().__init__()
         self.setWindowTitle("MC OS Server")
-        self.setWindowIcon(QIcon.fromTheme("network-server"))
+        self.setWindowIcon(QIcon.fromTheme("mcos-server", QIcon.fromTheme("network-server")))
         self.resize(1000, 720)
         self.settings = load_settings()
         self.deleting = set()
